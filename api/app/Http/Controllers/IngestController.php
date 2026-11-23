@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Delivery\DeliveryProcessor;
 use App\Models\Source;
 use App\Webhooks\IngestService;
 use App\Webhooks\InvalidSignature;
@@ -55,6 +56,12 @@ class IngestController extends Controller
         }
 
         $result = $this->ingest->store($source, $verified, $body, $headers);
+
+        // Committed: the provider can be acknowledged. Jobs are only a nudge;
+        // if the queue is down the pump picks these up (ADR 0003).
+        foreach ($result->deliveryIds as $deliveryId) {
+            DeliveryProcessor::dispatchSafely($deliveryId);
+        }
 
         return response()->json([
             'received' => true,

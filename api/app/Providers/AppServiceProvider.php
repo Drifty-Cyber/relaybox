@@ -2,7 +2,9 @@
 
 namespace App\Providers;
 
+use App\Delivery\Backoff;
 use App\Delivery\DnsResolver;
+use App\Delivery\HttpSender;
 use App\Delivery\SystemDnsResolver;
 use App\Delivery\UrlGuard;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -16,6 +18,13 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->bind(DnsResolver::class, SystemDnsResolver::class);
+
+        $this->app->bind(Backoff::class, fn () => new Backoff(
+            (int) config('relaybox.delivery.backoff_base_seconds'),
+            (int) config('relaybox.delivery.backoff_cap_seconds'),
+        ));
+
+        $this->app->bind(HttpSender::class, fn () => new HttpSender((int) config('relaybox.delivery.response_excerpt_bytes')));
 
         $this->app->bind(UrlGuard::class, fn ($app) => new UrlGuard(
             $app->make(DnsResolver::class),
