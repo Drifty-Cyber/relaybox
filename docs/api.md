@@ -1,0 +1,78 @@
+# Relaybox API (v1)
+
+All dashboard endpoints live under `/api/v1`, take and return JSON, and need `Authorization: Bearer <token>` unless marked public. IDs are UUIDs. Errors use Laravel's shape: `{ "message": "...", "errors": { "field": ["..."] } }` for 422, `{ "message": "..." }` otherwise. 401 unauthenticated, 403 not yours, 404 missing, 409 wrong state, 429 throttled (with `Retry-After`).
+
+## Auth
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| POST | `/auth/register` (public, throttled) | `name, email, password, password_confirmation` | 201 `{ token, user }` |
+| POST | `/auth/login` (public, throttled per IP and per email) | `email, password` | 200 `{ token, user }`, 422 on bad credentials |
+| POST | `/auth/logout` | | 204 |
+| GET | `/me` | | `{ data: User }` |
+
+`User`: `{ id, name, email }`. Tokens expire after 7 days.
+
+## Sources
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/sources` | | `{ data: Source[] }` |
+| POST | `/sources` | `name, provider (stripe, paystack, github), signing_secret` | 201 `{ data: Source }` |
+| GET | `/sources/{id}` | | `{ data: Source }` |
+| PATCH | `/sources/{id}` | `name?, signing_secret?` | `{ data: Source }` |
+| DELETE | `/sources/{id}` | | 204 |
+| POST | `/sources/{id}/rotate-token` | | `{ data: Source }` (new `ingest_url`) |
+
+`Source`: `{ id, name, provider, ingest_url, events_received, signatures_rejected, last_event_at, created_at }`. The signing secret is write-only and never returned.
+
+## Destinations
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/sources/{id}/destinations` | | `{ data: Destination[] }` |
+| POST | `/sources/{id}/destinations` | `name, url, event_types? (string[] or null for all), enabled?, max_attempts? (1-20), rate_limit_per_minute? (1-6000), timeout_seconds? (1-30)` | 201 `{ data: Destination, signing_secret }` |
+| GET | `/destinations/{id}` | | `{ data: Destination }` |
+| PATCH | `/destinations/{id}` | any of the create fields | `{ data: Destination }` |
+| DELETE | `/destinations/{id}` | | 204 |
+| POST | `/destinations/{id}/rotate-secret` | | `{ data: Destination, signing_secret }` |
+| POST | `/destinations/{id}/reset-circuit` | | `{ data: Destination }` |
+
+`Destination`: `{ id, source_id, name, url, event_types, enabled, max_attempts, rate_limit_per_minute, timeout_seconds, circuit_state (closed, open, half_open), consecutive_failures, circuit_opened_until, created_at }`. `signing_secret` (`rbx_...`) is only returned on create and rotate. URLs failing the SSRF guard are a 422 on `url`.
+
+## Events
+
+| Method | Path | Query or body | Response |
+|---|---|---|---|
+| GET | `/events` | `source?, type?, status? (pending, delivered, dead), cursor?` | `{ data: EventSummary[], meta: { next_cursor, prev_cursor, per_page } }` |
+| GET | `/events/{id}` | | `{ data: EventDetail }` |
+| POST | `/events/{id}/replay` | header `Idempotency-Key` (8-128 chars, `[A-Za-z0-9_-]`), body `destination_ids?: string[]` | 201 `{ data: { deliveries: Delivery[] } }`; a repeat of the same key returns 200 with header `Idempotent-Replayed: true`; same key with a different body is 422 |
+
+`EventSummary`: `{ id, source_id, source_name, provider, provider_event_id, event_type, received_at, deliveries: { pending, in_flight, delivered, dead } }`.
+`EventDetail`: EventSummary plus `{ headers: object, payload: string (raw body), deliveries_list: Delivery[] }`.
+
+## Deliveries
+
+| Method | Path | Response |
+|---|---|---|
+| GET | `/deliveries?status=dead&cursor=` | `{ data: Delivery[], meta: { next_cursor, prev_cursor, per_page } }` |
+| GET | `/deliveries/{id}` | `{ data: Delivery & { attempts_list: Attempt[] } }` |
+| POST | `/deliveries/{id}/retry` | `{ data: Delivery }`; 409 unless status is `dead` |
+
+`Delivery`: `{ id, event_id, destination_id, destination_name, kind (initial, replay), status (pending, in_flight, delivered, dead), attempts, max_attempts, next_attempt_at, last_status_code, last_error, delivered_at, dead_at, created_at }`.
+`Attempt`: `{ id, attempt_number, started_at, duration_ms, status_code, outcome (success, http_error, network_error, timeout, blocked), error, response_excerpt }`.
+
+## Ingest (public)
+
+`POST /api/ingest/{token}`: the provider calls this. Body is the raw provider payload, max 1 MiB. Returns 200 `{ received: true, event_id, duplicate }`, 401 on a bad signature, 404 for an unknown token, 413 for an oversized body, 429 when throttled.
+
+## Outbound delivery format
+
+Relaybox POSTs the original body byte for byte with these headers:
+
+- `Content-Type`: copied from the original request (default `application/json`)
+- `Relaybox-Signature: t=<unix>,v1=<hex HMAC-SHA256 of "{t}.{body}" with the destination secret>`
+- `Relaybox-Event-Id`, `Idempotency-Key`: the event UUID, stable across retries and replays
+- `Relaybox-Delivery-Id`, `Relaybox-Attempt`, `Relaybox-Delivery-Kind` (initial or replay), `Relaybox-Event-Type`, `Relaybox-Provider`
+
+Any 2xx is success. Redirects are not followed.
