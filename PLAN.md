@@ -87,7 +87,7 @@ Provider signing secrets and destination signing secrets are encrypted with Lara
 
 - [x] M0: repo skeleton, CI, auth, Docker Compose, ADRs
 - [x] M1: sources, ingest endpoint, provider signature verification, durable storage, dedupe
-- [ ] M2: destinations, SSRF guard, encrypted secrets, event-type routing
+- [x] M2: destinations, SSRF guard, encrypted secrets, event-type routing
 - [ ] M3: delivery engine: outbox, leases, retries with backoff and jitter, dead letters, outbound signing, crash recovery
 - [ ] M4: per-destination rate limits, circuit breaker, replay with idempotency, events and attempts browse API
 - [ ] M5: Next.js dashboard, k6 ingest script, README

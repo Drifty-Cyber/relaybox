@@ -2,6 +2,9 @@
 
 namespace App\Providers;
 
+use App\Delivery\DnsResolver;
+use App\Delivery\SystemDnsResolver;
+use App\Delivery\UrlGuard;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -12,7 +15,15 @@ class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        //
+        $this->app->bind(DnsResolver::class, SystemDnsResolver::class);
+
+        $this->app->bind(UrlGuard::class, fn ($app) => new UrlGuard(
+            $app->make(DnsResolver::class),
+            (bool) config('relaybox.ssrf.allow_http'),
+            // Never allow private targets in production, whatever the env says.
+            (bool) config('relaybox.ssrf.allow_private') && ! $app->environment('production'),
+            config('relaybox.ssrf.allowed_ports'),
+        ));
     }
 
     public function boot(): void

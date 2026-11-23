@@ -1,6 +1,8 @@
 <?php
 
+use App\Delivery\DnsResolver;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Support\FakeDnsResolver;
 use Tests\TestCase;
 
 pest()->extend(TestCase::class)
@@ -35,4 +37,13 @@ function githubHeaders(string $body, string $secret, string $delivery, string $e
 function lowerHeaders(array $headers): array
 {
     return array_change_key_case($headers, CASE_LOWER);
+}
+
+/** Swap the DNS resolver for a scripted one; receiver.example.com resolves to a public address. */
+function fakeDns(): FakeDnsResolver
+{
+    $dns = (new FakeDnsResolver)->set('receiver.example.com', ['93.184.216.34']);
+    app()->instance(DnsResolver::class, $dns);
+
+    return $dns;
 }

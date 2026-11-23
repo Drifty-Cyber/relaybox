@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\DestinationController;
 use App\Http\Controllers\Api\V1\SourceController;
 use App\Http\Controllers\IngestController;
 use Illuminate\Support\Facades\Route;
@@ -21,9 +22,13 @@ Route::prefix('v1')->name('v1.')->group(function () {
         Route::post('auth/logout', [AuthController::class, 'logout'])->name('auth.logout');
         Route::get('me', [AuthController::class, 'me'])->name('me');
 
-        Route::whereUuid(['source'])->group(function () {
+        Route::whereUuid(['source', 'destination'])->group(function () {
             Route::apiResource('sources', SourceController::class);
             Route::post('sources/{source}/rotate-token', [SourceController::class, 'rotateToken'])->name('sources.rotate-token');
+
+            Route::apiResource('sources.destinations', DestinationController::class)->shallow();
+            Route::post('destinations/{destination}/rotate-secret', [DestinationController::class, 'rotateSecret'])->name('destinations.rotate-secret');
+            Route::post('destinations/{destination}/reset-circuit', [DestinationController::class, 'resetCircuit'])->name('destinations.reset-circuit');
         });
     });
 });
