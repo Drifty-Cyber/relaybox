@@ -1,7 +1,14 @@
 <?php
 
+use App\Delivery\DeliveryProcessor;
 use App\Delivery\DnsResolver;
+use App\Enums\DeliveryKind;
+use App\Models\Delivery;
+use App\Models\Destination;
+use App\Models\WebhookEvent;
+use App\Webhooks\DeliveryPlanner;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Tests\Support\FakeDnsResolver;
 use Tests\TestCase;
 
@@ -46,4 +53,29 @@ function fakeDns(): FakeDnsResolver
     app()->instance(DnsResolver::class, $dns);
 
     return $dns;
+}
+
+/** A stored event with one pending delivery, without dispatching any job. */
+function pendingDelivery(array|Destination $destination = [], string $eventType = 'charge.succeeded'): Delivery
+{
+    $dest = $destination instanceof Destination ? $destination : Destination::factory()->create($destination);
+    $event = WebhookEvent::forceCreate([
+        'id' => (string) Str::uuid7(),
+        'source_id' => $dest->source_id,
+        'provider' => 'stripe',
+        'provider_event_id' => 'evt_'.Str::random(8),
+        'event_type' => $eventType,
+        'headers' => ['content-type' => 'application/json'],
+        'payload' => '{"id":"evt","type":"'.$eventType.'","amount":100}',
+        'payload_sha256' => str_repeat('0', 64),
+        'received_at' => now(),
+    ]);
+    [$id] = app(DeliveryPlanner::class)->insert($event->id, [$dest], DeliveryKind::Initial);
+
+    return Delivery::findOrFail($id);
+}
+
+function processor(): DeliveryProcessor
+{
+    return app(DeliveryProcessor::class);
 }

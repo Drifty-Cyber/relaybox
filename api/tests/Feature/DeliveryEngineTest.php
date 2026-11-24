@@ -1,52 +1,22 @@
 <?php
 
-use App\Delivery\DeliveryProcessor;
 use App\Delivery\HttpSender;
 use App\Delivery\OutboundSigner;
 use App\Delivery\UrlGuard;
-use App\Enums\DeliveryKind;
 use App\Enums\DeliveryStatus;
 use App\Jobs\DeliverWebhook;
 use App\Models\Delivery;
 use App\Models\DeliveryAttempt;
 use App\Models\Destination;
 use App\Models\Source;
-use App\Models\WebhookEvent;
-use App\Webhooks\DeliveryPlanner;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
-use Illuminate\Support\Str;
 
 beforeEach(function () {
     $this->dns = fakeDns();
 });
-
-/** A stored event with one pending delivery, without dispatching any job. */
-function pendingDelivery(array $destination = []): Delivery
-{
-    $dest = Destination::factory()->create($destination);
-    $event = WebhookEvent::forceCreate([
-        'id' => (string) Str::uuid7(),
-        'source_id' => $dest->source_id,
-        'provider' => 'stripe',
-        'provider_event_id' => 'evt_'.Str::random(8),
-        'event_type' => 'charge.succeeded',
-        'headers' => ['content-type' => 'application/json'],
-        'payload' => '{"id":"evt","type":"charge.succeeded","amount":100}',
-        'payload_sha256' => str_repeat('0', 64),
-        'received_at' => now(),
-    ]);
-    [$id] = app(DeliveryPlanner::class)->insert($event->id, [$dest], DeliveryKind::Initial);
-
-    return Delivery::findOrFail($id);
-}
-
-function processor(): DeliveryProcessor
-{
-    return app(DeliveryProcessor::class);
-}
 
 it('fans an ingested event out to enabled destinations whose filter matches, and delivers it', function () {
     Http::fake(['*' => Http::response('ok', 200)]);

@@ -3,13 +3,16 @@
 namespace App\Providers;
 
 use App\Delivery\Backoff;
+use App\Delivery\CircuitBreaker;
 use App\Delivery\DnsResolver;
 use App\Delivery\HttpSender;
 use App\Delivery\SystemDnsResolver;
 use App\Delivery\UrlGuard;
+use App\Models\WebhookEvent;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 
@@ -22,6 +25,13 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(Backoff::class, fn () => new Backoff(
             (int) config('relaybox.delivery.backoff_base_seconds'),
             (int) config('relaybox.delivery.backoff_cap_seconds'),
+        ));
+
+        $this->app->bind(CircuitBreaker::class, fn () => new CircuitBreaker(
+            (int) config('relaybox.circuit.failure_threshold'),
+            (int) config('relaybox.circuit.base_cooldown_seconds'),
+            (int) config('relaybox.circuit.max_cooldown_seconds'),
+            (int) config('relaybox.delivery.lease_grace_seconds'),
         ));
 
         $this->app->bind(HttpSender::class, fn () => new HttpSender((int) config('relaybox.delivery.response_excerpt_bytes')));
@@ -38,6 +48,8 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureRateLimits();
+
+        Route::model('event', WebhookEvent::class);
     }
 
     private function configureRateLimits(): void
@@ -52,6 +64,8 @@ class AppServiceProvider extends ServiceProvider
                 Limit::perMinute(20)->by('login:ip:'.$request->ip()),
             ];
         });
+
+        RateLimiter::for('replay', fn (Request $request) => Limit::perMinute(30)->by('replay:'.$request->user()?->id));
 
         RateLimiter::for('register', fn (Request $request) => Limit::perHour(10)->by('register:'.$request->ip()));
 

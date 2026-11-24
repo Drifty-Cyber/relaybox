@@ -1,7 +1,9 @@
 <?php
 
 use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\DeliveryController;
 use App\Http\Controllers\Api\V1\DestinationController;
+use App\Http\Controllers\Api\V1\EventController;
 use App\Http\Controllers\Api\V1\SourceController;
 use App\Http\Controllers\IngestController;
 use Illuminate\Support\Facades\Route;
@@ -29,6 +31,18 @@ Route::prefix('v1')->name('v1.')->group(function () {
             Route::apiResource('sources.destinations', DestinationController::class)->shallow();
             Route::post('destinations/{destination}/rotate-secret', [DestinationController::class, 'rotateSecret'])->name('destinations.rotate-secret');
             Route::post('destinations/{destination}/reset-circuit', [DestinationController::class, 'resetCircuit'])->name('destinations.reset-circuit');
+        });
+
+        Route::whereUuid(['event', 'delivery'])->group(function () {
+            Route::get('events', [EventController::class, 'index'])->name('events.index');
+            Route::get('events/{event}', [EventController::class, 'show'])->name('events.show');
+            Route::post('events/{event}/replay', [EventController::class, 'replay'])
+                ->middleware('throttle:replay')->name('events.replay');
+
+            Route::get('deliveries', [DeliveryController::class, 'index'])->name('deliveries.index');
+            Route::get('deliveries/{delivery}', [DeliveryController::class, 'show'])->name('deliveries.show');
+            Route::post('deliveries/{delivery}/retry', [DeliveryController::class, 'retry'])
+                ->middleware('throttle:replay')->name('deliveries.retry');
         });
     });
 });

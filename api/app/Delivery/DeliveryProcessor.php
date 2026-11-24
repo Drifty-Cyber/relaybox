@@ -22,6 +22,8 @@ class DeliveryProcessor
         private readonly HttpSender $sender,
         private readonly OutboundSigner $signer,
         private readonly Backoff $backoff,
+        private readonly CircuitBreaker $circuit,
+        private readonly DestinationRateLimiter $rateLimiter,
     ) {}
 
     /**
@@ -66,7 +68,33 @@ class DeliveryProcessor
             return;
         }
 
-        $this->attempt($delivery, $token);
+        // Back-pressure before any network I/O; deferrals spend no attempt (ADR 0005).
+        $decision = $this->circuit->decide($destination);
+        if (! $decision->allowed) {
+            $this->release($delivery, $token, $decision->deferUntil, 'Circuit open');
+
+            return;
+        }
+
+        $wait = $this->rateLimiter->acquire($destination);
+        if ($wait !== null) {
+            if ($decision->probe) {
+                $this->circuit->releaseProbe($destination);
+            }
+            $this->release($delivery, $token, Carbon::now()->addSeconds($wait), 'Rate limited');
+
+            return;
+        }
+
+        $result = $this->attempt($delivery, $token);
+
+        if ($result->succeeded()) {
+            $this->circuit->recordSuccess($destination);
+        } elseif ($result->isReceiverFailure()) {
+            $this->circuit->recordFailure($destination, $decision->probe);
+        } elseif ($decision->probe) {
+            $this->circuit->releaseProbe($destination);
+        }
     }
 
     /** Send one attempt for a claimed delivery and record it. */
