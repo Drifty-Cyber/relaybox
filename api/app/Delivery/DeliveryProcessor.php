@@ -178,9 +178,9 @@ class DeliveryProcessor
             ];
 
             if ($result->succeeded()) {
-                $changes = $common + ['status' => 'delivered', 'delivered_at' => $now];
+                $changes = $common + ['status' => 'delivered', 'delivered_at' => $now, 'next_attempt_at' => null];
             } elseif ($attemptNumber >= $delivery->max_attempts) {
-                $changes = $common + ['status' => 'dead', 'dead_at' => $now];
+                $changes = $common + ['status' => 'dead', 'dead_at' => $now, 'next_attempt_at' => null];
             } else {
                 $retryAt = $now->copy()->addSeconds($this->backoff->delay($attemptNumber));
                 $changes = $common + ['status' => 'pending', 'next_attempt_at' => $retryAt];

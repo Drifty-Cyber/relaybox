@@ -5,7 +5,9 @@ namespace App\Delivery;
 use App\Enums\AttemptOutcome;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
+use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\StreamInterface;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -53,22 +55,40 @@ class HttpSender
         return new SendResult(AttemptOutcome::HttpError, $status, $error, $excerpt);
     }
 
+    /** Hard ceiling on a receiver's response body; only an excerpt is kept. */
+    public const MAX_RESPONSE_BYTES = 1024 * 1024;
+
     /**
-     * Guzzle options. CURLOPT_RESOLVE pins host:port to the checked IP so no
-     * second DNS lookup can swap the address (DNS rebinding).
+     * Guzzle options for the cURL handler. CURLOPT_RESOLVE pins host:port to
+     * the checked IP so no second DNS lookup can swap the address (DNS
+     * rebinding). Do not add `stream`: it switches Guzzle to the stream
+     * handler, which rejects cURL options. Guzzle 8 only accepts allow-listed
+     * cURL options, so protocols and the body cap use its own request options.
      *
      * @return array<string, mixed>
      */
     public function options(ResolvedTarget $target): array
     {
+        $tooLarge = fn () => new RuntimeException('Response too large');
+
         return [
             'allow_redirects' => false,
-            'stream' => true,
+            'protocols' => ['http', 'https'],
+            // An HTTP(S)_PROXY in the environment would connect somewhere other than the pinned IP.
+            'proxy' => '',
             'curl' => [
                 CURLOPT_RESOLVE => [$target->curlResolve()],
-                CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
-                CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
             ],
+            'on_headers' => function (ResponseInterface $response) use ($tooLarge) {
+                if ((int) $response->getHeaderLine('Content-Length') > self::MAX_RESPONSE_BYTES) {
+                    throw $tooLarge();
+                }
+            },
+            'progress' => function ($downloadTotal, $downloaded) use ($tooLarge) {
+                if ($downloaded > self::MAX_RESPONSE_BYTES) {
+                    throw $tooLarge();
+                }
+            },
         ];
     }
 

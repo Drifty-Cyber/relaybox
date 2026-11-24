@@ -22,7 +22,7 @@ class DeliverWebhook implements ShouldBeUniqueUntilProcessing, ShouldQueue
 
     public int $timeout = 60;
 
-    public int $uniqueFor = 300;
+    public int $uniqueFor = 120;
 
     public function __construct(public readonly string $deliveryId)
     {

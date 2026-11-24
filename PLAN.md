@@ -90,6 +90,17 @@ Provider signing secrets and destination signing secrets are encrypted with Lara
 - [x] M2: destinations, SSRF guard, encrypted secrets, event-type routing
 - [x] M3: delivery engine: outbox, leases, retries with backoff and jitter, dead letters, outbound signing, crash recovery
 - [x] M4: per-destination rate limits, circuit breaker, replay with idempotency, events and attempts browse API
-- [ ] M5: Next.js dashboard, k6 ingest script, README
+- [x] M5: Next.js dashboard, k6 ingest script, README
 
 M0 to M5 are the MVP.
+
+## Not done
+
+- **Multi-process concurrency proof.** Claims, circuit probes and replay keys rely on single-statement conditional updates and unique indexes; tests exercise them sequentially in one process, not with competing workers.
+- **k6 run.** `infra/k6/ingest.js` is written but has not been run (no k6 on the build machine); there are no published throughput numbers.
+- **Docker Compose.** The stack is defined but has not been started (no Docker on the build machine).
+- **Dashboard page tests.** Vitest covers the API client and helpers; pages and server actions were checked by hand against the live API, with no Playwright suite yet.
+- **Rate limiter on Redis.** Tests use the array cache; the limiter's atomicity on Redis is by design, not by test.
+- **Destination URL editing in the dashboard.** The API supports `PATCH /destinations/{id}`; the UI only toggles, rotates, resets and deletes.
+- **Retention.** Events, attempts and idempotency records are kept forever.
+- **Horizon.** Plain `queue:work` (ADR 0001).

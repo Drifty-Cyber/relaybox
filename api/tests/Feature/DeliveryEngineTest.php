@@ -144,7 +144,8 @@ it('pins the connection to the checked IP and disables redirects at the client',
 
     expect($options['allow_redirects'])->toBeFalse()
         ->and($options['curl'][CURLOPT_RESOLVE])->toBe(['receiver.example.com:443:93.184.216.34'])
-        ->and($options['curl'][CURLOPT_PROTOCOLS])->toBe(CURLPROTO_HTTP | CURLPROTO_HTTPS);
+        ->and($options['protocols'])->toBe(['http', 'https'])
+        ->and($options['proxy'])->toBe('');
 });
 
 it('re-checks DNS at delivery time and blocks a rebinding attack', function () {

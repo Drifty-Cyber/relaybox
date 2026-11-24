@@ -62,6 +62,18 @@ it('throttles login attempts per IP across accounts', function () {
         ->assertTooManyRequests();
 });
 
+it('ignores a spoofed X-Forwarded-For from an untrusted peer when throttling', function () {
+    foreach (range(1, 20) as $i) {
+        $this->withHeader('X-Forwarded-For', "198.51.100.$i")
+            ->postJson('/api/v1/auth/login', ['email' => "user$i@example.com", 'password' => 'whatever-pass'])
+            ->assertUnprocessable();
+    }
+
+    $this->withHeader('X-Forwarded-For', '198.51.100.200')
+        ->postJson('/api/v1/auth/login', ['email' => 'fresh@example.com', 'password' => 'whatever-pass'])
+        ->assertTooManyRequests();
+});
+
 it('logs out by revoking the token', function () {
     $user = User::factory()->create();
     $token = $user->createToken('dashboard')->plainTextToken;
