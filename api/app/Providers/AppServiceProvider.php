@@ -10,6 +10,7 @@ use App\Delivery\SystemDnsResolver;
 use App\Delivery\UrlGuard;
 use App\Models\WebhookEvent;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
@@ -38,8 +39,8 @@ class AppServiceProvider extends ServiceProvider
 
         $this->app->bind(UrlGuard::class, fn ($app) => new UrlGuard(
             $app->make(DnsResolver::class),
-            (bool) config('relaybox.ssrf.allow_http'),
-            // Never allow private targets in production, whatever the env says.
+            // Production is https-only with no private targets, whatever the env says.
+            (bool) config('relaybox.ssrf.allow_http') && ! $app->environment('production'),
             (bool) config('relaybox.ssrf.allow_private') && ! $app->environment('production'),
             config('relaybox.ssrf.allowed_ports'),
         ));
@@ -48,6 +49,9 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureRateLimits();
+
+        // Read from config (not env) so it survives config:cache.
+        TrustProxies::at(config('relaybox.trusted_proxies'));
 
         Route::model('event', WebhookEvent::class);
     }

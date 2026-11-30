@@ -1,17 +1,16 @@
 "use server";
 
-import { isIP } from "node:net";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/api";
+import { clientIpHeaders } from "@/lib/client-ip";
 import { type ActionState, describeApiError } from "@/lib/action-state";
 import { formString } from "@/lib/forms";
 import { clearSession, readSession, setSession } from "@/lib/session";
 import { safeNextPath } from "@/lib/validate";
 
-async function clientIp(): Promise<string | null> {
-  const first = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() ?? "";
-  return isIP(first) ? first : null;
+async function clientIp(): Promise<Record<string, string> | undefined> {
+  return clientIpHeaders((await headers()).get("x-forwarded-for"));
 }
 
 export async function signIn(_prev: ActionState, formData: FormData): Promise<ActionState> {

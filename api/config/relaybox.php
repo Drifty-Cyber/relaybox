@@ -2,6 +2,19 @@
 
 return [
 
+    // Proxies allowed to set X-Forwarded-For (comma-separated IPs or CIDRs).
+    // Empty means the socket address is always the client. On Render, the
+    // platform's load balancer forwards from a private address.
+    'trusted_proxies' => array_values(array_filter(array_map('trim', explode(',', (string) env('TRUSTED_PROXIES', ''))))),
+
+    // Shared with the dashboard server so it can name the browser's IP for
+    // login throttling (App\Http\Middleware\DashboardClientIp). At least 32
+    // characters; empty disables the feature.
+    'dashboard_key' => (string) env('RELAYBOX_DASHBOARD_KEY', ''),
+
+    // Public origin(s) of the dashboard, for CORS (config/cors.php reads FRONTEND_URL).
+    'frontend_url' => (string) env('FRONTEND_URL', ''),
+
     'ingest' => [
         // Bodies larger than this are refused with 413 before verification.
         'max_body_bytes' => (int) env('RELAYBOX_INGEST_MAX_BYTES', 1024 * 1024),

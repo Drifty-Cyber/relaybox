@@ -1,0 +1,16 @@
+# Context for infra/render/Dockerfile (repository root). Only api/ and infra/render/ are used.
+.git
+.github
+.claude
+web
+docs
+**/.env
+**/.env.*
+!**/.env.example
+api/vendor
+api/node_modules
+api/tests
+api/storage/logs/*
+api/storage/framework/cache/*
+api/storage/framework/views/*
+api/bootstrap/cache/*.php

@@ -15,6 +15,8 @@ Stripe / Paystack / GitHub
   your receiver (verifies Relaybox-Signature)                           retry with backoff, or dead letter
 ```
 
+> **Live demo note:** the hosted demo runs on Render's free tier, which sleeps when idle. The first load after a quiet spell can take about a minute while the API wakes up. Deployment steps are in [docs/deploy-render-vercel.md](docs/deploy-render-vercel.md).
+
 ## What it proves
 
 | Problem | How | Tests |
@@ -91,7 +93,7 @@ cp api/.env.example api/.env    # set APP_KEY: php artisan key:generate --show
 docker compose -f infra/docker-compose.yml up --build
 ```
 
-Runs PostgreSQL, Redis, the API (port 8000), a queue worker, the scheduler and the dashboard (port 3000). Set `TRUSTED_PROXIES` in `api/.env` to the dashboard container's address so per-IP login throttling sees real client IPs.
+Runs PostgreSQL, Redis, the API (port 8000), a queue worker, the scheduler and the dashboard (port 3000). To throttle logins per browser IP, set the same `RELAYBOX_DASHBOARD_KEY` (32+ characters) in `api/.env` and the web service, plus `RELAYBOX_TRUST_PROXY=true` on the web service only if a proxy in front of it overwrites `X-Forwarded-For`.
 
 ## Verifying deliveries on the receiver side
 
@@ -124,7 +126,10 @@ k6 run -e BASE_URL=http://127.0.0.1:8010 -e INGEST_TOKEN=... -e STRIPE_SECRET=..
 | `RELAYBOX_INGEST_MAX_BYTES` | `1048576` | Ingest body cap |
 | `RELAYBOX_INGEST_PER_TOKEN` / `_PER_IP` | `600` / `1200` | Ingest requests per minute |
 | `RELAYBOX_STRIPE_TOLERANCE` | `300` | Stripe signature window in seconds |
-| `TRUSTED_PROXIES` | empty | IPs allowed to set `X-Forwarded-For` (the dashboard server) |
+| `TRUSTED_PROXIES` | empty | Load balancers allowed to set `X-Forwarded-For` (read via config, safe with `config:cache`) |
+| `RELAYBOX_DASHBOARD_KEY` | empty | Shared secret that lets the dashboard name the browser IP for login throttling |
+| `FRONTEND_URL` | empty | Dashboard origins allowed for browser CORS calls |
+| `DB_SEARCH_PATH` | `public` | Postgres schema; created by `relay:ensure-schema` |
 | `SANCTUM_EXPIRATION` | `10080` | Token lifetime in minutes |
 
 Delivery defaults (8 attempts, 10 s timeout, 120 per minute, backoff base 10 s capped at 1 h, circuit opens after 5 failures with a 30 s cooldown doubling to 30 min) are in `api/config/relaybox.php`.

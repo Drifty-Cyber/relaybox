@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\DashboardClientIp;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -13,10 +14,9 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        // Only the dashboard server (and any load balancer) may set X-Forwarded-For.
-        // Empty by default: client IPs are then the socket address, never a header.
-        $proxies = array_values(array_filter(array_map('trim', explode(',', (string) env('TRUSTED_PROXIES', '')))));
-        $middleware->trustProxies(at: $proxies);
+        // Trusted proxies come from config (relaybox.trusted_proxies), applied in
+        // AppServiceProvider so they survive config:cache.
+        $middleware->append(DashboardClientIp::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

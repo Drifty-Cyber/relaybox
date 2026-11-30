@@ -96,20 +96,20 @@ export async function request<T>(segments: readonly string[], options: RequestOp
 type Auth = { user?: { id: string; name: string; email: string }; token: string };
 
 export const auth = {
-  login: (email: string, password: string, clientIp: string | null) =>
+  login: (email: string, password: string, clientHeaders?: Record<string, string>) =>
     request<Auth>(["auth", "login"], {
       method: "POST",
       body: { email, password },
-      headers: clientIp ? { "X-Forwarded-For": clientIp } : undefined,
+      headers: clientHeaders,
     }),
   register: (
     body: { name: string; email: string; password: string; password_confirmation: string },
-    clientIp: string | null,
+    clientHeaders?: Record<string, string>,
   ) =>
     request<Auth>(["auth", "register"], {
       method: "POST",
       body,
-      headers: clientIp ? { "X-Forwarded-For": clientIp } : undefined,
+      headers: clientHeaders,
     }),
   logout: (token: string) => request<void>(["auth", "logout"], { method: "POST", token }),
 };
