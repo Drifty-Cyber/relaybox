@@ -3,14 +3,14 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/api";
-import { clientIpHeaders } from "@/lib/client-ip";
+import { clientIp as serverClientIp } from "@/server/client-ip";
 import { type ActionState, describeApiError } from "@/lib/action-state";
 import { formString } from "@/lib/forms";
 import { clearSession, readSession, setSession } from "@/lib/session";
 import { safeNextPath } from "@/lib/validate";
 
-async function clientIp(): Promise<Record<string, string> | undefined> {
-  return clientIpHeaders((await headers()).get("x-forwarded-for"));
+async function clientIp(): Promise<string | null> {
+  return serverClientIp(await headers());
 }
 
 export async function signIn(_prev: ActionState, formData: FormData): Promise<ActionState> {

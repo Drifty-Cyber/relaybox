@@ -1,5 +1,7 @@
 # Deploying Relaybox: API on Render, dashboard on Vercel
 
+> Superseded by [deploy-vercel-supabase.md](deploy-vercel-supabase.md) once the Next.js backend (ADR 0009) replaces the Laravel API. Kept for the legacy `api/` deployment.
+
 The free demo runs the whole backend (HTTP API, one queue worker, the scheduler) in a single Render web service, and the Next.js dashboard on Vercel.
 
 ```

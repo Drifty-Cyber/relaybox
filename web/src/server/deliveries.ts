@@ -2,6 +2,7 @@ import "server-only";
 import type { User } from "./auth";
 import { db, t, type Db } from "./db";
 import { scheduleAttempts } from "./delivery/dispatch";
+import { iso as isoTime } from "./sources";
 import { HttpError } from "./http";
 import { decodeCursor, pageOf } from "./pagination";
 import { enforce } from "./rate-limit";
@@ -25,7 +26,7 @@ export type DeliveryRow = {
   created_at: Date;
 };
 
-const iso = (d: Date | null) => (d ? new Date(d).toISOString() : null);
+const iso = (d: Date | null) => isoTime(d ? new Date(d) : null);
 
 /** The Delivery shape from docs/api.md. */
 export function deliveryResource(row: DeliveryRow) {

@@ -64,7 +64,18 @@ All dashboard endpoints live under `/api/v1`, take and return JSON, and need `Au
 
 ## Ingest (public)
 
-`POST /api/ingest/{token}`: the provider calls this. Body is the raw provider payload, max 1 MiB. Returns 200 `{ received: true, event_id, duplicate }`, 401 on a bad signature, 404 for an unknown token, 413 for an oversized body, 429 when throttled.
+`POST /api/ingest/{token}`: the provider calls this. Body is the raw provider payload, max 1 MiB. Returns 200 `{ received: true, event_id, duplicate }`, 401 on a bad signature, 404 for an unknown token, 413 for an oversized body, 429 when throttled. A validly signed body that is not UTF-8 text (or contains NUL) is a 422, because it is stored byte for byte as text.
+
+## Internal (Next.js backend)
+
+Both take `Authorization: Bearer <RELAYBOX_CRON_SECRET>` and fail closed (401) when the configured secret is missing or shorter than 32 characters.
+
+| Method | Path | Response |
+|---|---|---|
+| POST | `/api/internal/pump` | `{ found, processed, failed, left, pruned_rate_limits, pruned_sessions }`. Called every minute by Supabase Cron; replaces the queue worker and `relay:pump`. |
+| POST | `/api/internal/reencrypt` | `{ sources, destinations }`: secrets rewritten under the current `RELAYBOX_ENCRYPTION_KEY`. |
+
+In the Next.js backend, timestamps keep Laravel's format (`2026-12-23T10:24:23+00:00`), a non-UUID id is a 404, and another user's resource is a 403, as before. Sessions from `/auth/login` and `/auth/register` are `rbx_` tokens used as `Authorization: Bearer` and expire after `RELAYBOX_SESSION_DAYS` (7).
 
 ## Outbound delivery format
 

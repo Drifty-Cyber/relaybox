@@ -14,9 +14,30 @@ export interface DnsResolver {
 }
 
 /** A and AAAA records plus the system resolver (hosts file), so every address a connect could use is checked. */
+/** A slow or silent nameserver must not hold a worker past its lease. */
+const DNS_DEADLINE_MS = 3_000;
+
+function withDeadline<T>(promise: Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("DNS timeout")), DNS_DEADLINE_MS);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
 export const systemResolver: DnsResolver = {
   async resolve(host) {
-    const settled = await Promise.allSettled([dns.resolve4(host), dns.resolve6(host), dns.lookup(host, { all: true, verbatim: true })]);
+    const settled = await Promise.allSettled(
+      [dns.resolve4(host), dns.resolve6(host), dns.lookup(host, { all: true, verbatim: true })].map((p) => withDeadline<unknown>(p)),
+    );
     const ips = new Set<string>();
     for (const result of settled) {
       if (result.status !== "fulfilled") continue;

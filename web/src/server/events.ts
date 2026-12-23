@@ -4,6 +4,7 @@ import { db, t } from "./db";
 import { deliveryColumns, deliveryResource, type DeliveryRow } from "./deliveries";
 import { HttpError, UUID_RE, ValidationError } from "./http";
 import { decodeCursor, pageOf } from "./pagination";
+import { iso } from "./sources";
 
 type EventRow = {
   id: string;
@@ -37,7 +38,7 @@ function summary(row: EventRow) {
     provider: row.provider,
     provider_event_id: row.provider_event_id,
     event_type: row.event_type,
-    received_at: new Date(row.received_at).toISOString(),
+    received_at: iso(new Date(row.received_at)),
     deliveries: { pending: row.pending, in_flight: row.in_flight, delivered: row.delivered, dead: row.dead },
   };
 }

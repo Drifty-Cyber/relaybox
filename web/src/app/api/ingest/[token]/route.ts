@@ -12,9 +12,10 @@ export const POST = route(async (request: Request, context: { params: Promise<{ 
   const { token } = await context.params;
   if (!/^[A-Za-z0-9]{40}$/.test(token)) throw new HttpError(404, "Not found.");
 
-  // IP first, so a blocked caller cannot keep using up a source's budget.
+  // IP first, so a blocked caller cannot keep using up a source's budget. Skipped when the IP is unknown.
+  const ip = clientIp(request.headers);
   await enforce([
-    { key: `ingest:ip:${clientIp(request.headers)}`, max: config.ingest.perIpPerMinute(), windowSeconds: 60 },
+    ...(ip ? [{ key: `ingest:ip:${ip}`, max: config.ingest.perIpPerMinute(), windowSeconds: 60 }] : []),
     { key: `ingest:token:${token}`, max: config.ingest.perTokenPerMinute(), windowSeconds: 60 },
   ]);
 

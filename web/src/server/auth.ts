@@ -20,8 +20,9 @@ export function userPayload(user: User): User {
   return { id: Number(user.id), name: user.name, email: user.email };
 }
 
-export async function register(input: Record<string, unknown>, ip: string): Promise<{ token: string; user: User }> {
-  await enforce([{ key: `register:ip:${ip}`, max: 10, windowSeconds: 3600 }]);
+export async function register(input: Record<string, unknown>, ip: string | null): Promise<{ token: string; user: User }> {
+  // Per IP when the IP is trustworthy; otherwise a generous global cap so sign-up cannot be flooded.
+  await enforce([ip ? { key: `register:ip:${ip}`, max: 10, windowSeconds: 3600 } : { key: "register:global", max: 100, windowSeconds: 3600 }]);
 
   const v = new Validator(input);
   const name = v.string("name", { required: true, max: 100 });
@@ -41,14 +42,17 @@ export async function register(input: Record<string, unknown>, ip: string): Prom
   return { token: await issueSession(user.id), user: userPayload(user) };
 }
 
-export async function login(input: Record<string, unknown>, ip: string): Promise<{ token: string; user: User }> {
+export async function login(input: Record<string, unknown>, ip: string | null): Promise<{ token: string; user: User }> {
   const email = typeof input.email === "string" ? input.email.trim().toLowerCase().slice(0, 254) : "";
 
-  // Per account regardless of IP (so a botnet cannot spray one account), and per IP.
+  // IP first, so a blocked IP cannot keep burning a victim's counters. A tight limit per account
+  // and IP stops guessing; a higher account-wide cap stops a botnet spraying one account,
+  // while being hard enough to hit that it is a poor tool for locking the owner out.
   await enforce([
-    { key: `login:email:${email}`, max: 5, windowSeconds: 60 },
-    { key: `login:email-hour:${email}`, max: 30, windowSeconds: 3600 },
-    { key: `login:ip:${ip}`, max: 20, windowSeconds: 60 },
+    ...(ip ? [{ key: `login:ip:${ip}`, max: 20, windowSeconds: 60 }] : []),
+    { key: `login:email-ip:${email}:${ip ?? "unknown"}`, max: 5, windowSeconds: 60 },
+    { key: `login:email:${email}`, max: 30, windowSeconds: 60 },
+    { key: `login:email-hour:${email}`, max: 200, windowSeconds: 3600 },
   ]);
 
   const v = new Validator(input);

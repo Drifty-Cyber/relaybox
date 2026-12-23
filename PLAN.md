@@ -111,7 +111,7 @@ M0 to M5 are the MVP.
 Decision record: [ADR 0009](docs/adr/0009-nextjs-backend-on-supabase.md). `api/` stays in place until reviewed.
 
 - [x] N0: ADR (data access, migrations, auth, scheduling, pooling, risks)
-- [ ] N1: schema, data layer, registration, login, logout, sessions, sources and destinations with ownership checks and encrypted secrets
-- [ ] N2: ingest with signature checks over the raw body, dedupe, event and deliveries in one transaction before the 200
-- [ ] N3: delivery engine (leases, backoff, dead letters, signing, SSRF with pinned connections, rate limits, circuit breaker), cron-triggered pump endpoint, immediate attempt after ingest
-- [ ] N4: idempotent replay, dashboard on the in-app backend, CI with `npm audit`, README and deploy guide
+- [x] N1: schema, data layer, registration, login, logout, sessions, sources and destinations with ownership checks and encrypted secrets
+- [x] N2: ingest with signature checks over the raw body, dedupe, event and deliveries in one transaction before the 200
+- [x] N3: delivery engine (leases, backoff, dead letters, signing, SSRF with pinned connections, rate limits, circuit breaker), cron-triggered pump endpoint, immediate attempt after ingest
+- [x] N4: idempotent replay, dashboard on the in-app backend, CI with `npm audit`, README and deploy guide

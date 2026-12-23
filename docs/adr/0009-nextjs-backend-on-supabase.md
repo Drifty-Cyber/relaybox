@@ -37,3 +37,13 @@ The lease, fencing, backoff, dead-letter, rate-limit and circuit-breaker rules a
 - **Cold database.** The Supabase free plan pauses inactive projects; the first request after a pause fails until it is resumed from the dashboard.
 - **Rate-limit table growth.** Windows are pruned by the pump; heavy abuse could still grow it between runs.
 - **Shared database.** Another app's owner role on the same project can read Relaybox tables; isolation is by schema and grants, not by project.
+
+## Changes after the security review (N4)
+
+- **Unknown IPs skip per-IP limits.** With `RELAYBOX_TRUST_PROXY=false` the client IP is unknown, and per-IP limits are skipped instead of putting every caller in one shared bucket that one flooder could exhaust. Per-token, per-account and per-user limits still apply; registration falls back to a global cap of 100 per hour.
+- **Login limits** are checked IP first, then 5 per minute per account and IP, then 30 per minute and 200 per hour per account. A guesser on one IP is stopped quickly, a botnet spraying one account is capped, and locking the owner out takes far more traffic than before.
+- **Pump fairness.** Disabled destinations and circuits still cooling down are not selected, and one destination contributes at most 10 rows per run.
+- **DNS deadline** of 3 s inside the SSRF guard, so a silent nameserver cannot hold a worker past its lease.
+- **Errors before sending** (for example an undecryptable secret) spend an attempt, so a poison delivery ends in the dead letters.
+- **`/session/expired`** only clears the cookie when the session is actually invalid, so a cross-site link cannot log a user out.
+- **scrypt** raised to N=2^16, r=8, p=2; old hashes verify from their stored parameters. GCM tags must be 16 bytes.

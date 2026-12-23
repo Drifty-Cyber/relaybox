@@ -2,98 +2,99 @@
 
 A webhook relay and replay service. Relaybox receives webhooks from Stripe, Paystack and GitHub, verifies each provider's signature, stores the event durably before acknowledging it, and forwards it to the destinations you configure. Deliveries are signed, retried with exponential backoff and jitter, and dead-lettered after N attempts. A dashboard lets you browse events and attempts and replay any event safely.
 
+Relaybox is one Next.js 16 app (`web/`) holding the dashboard, the JSON API, the ingest endpoint and the delivery engine, on Postgres (Supabase in production). The original Laravel API is still in `api/` for reference until it is retired (see [ADR 0009](docs/adr/0009-nextjs-backend-on-supabase.md)).
+
 ```
 Stripe / Paystack / GitHub
         |  POST /api/ingest/{token}
         v
-  verify signature -> INSERT event ON CONFLICT DO NOTHING + pending deliveries (one transaction) -> 200
+  verify signature over the raw body -> INSERT event ON CONFLICT DO NOTHING + pending deliveries (one transaction) -> 200
         |
-        v  (queue job is only a nudge; relay:pump is the safety net)
-  claim with lease -> circuit breaker -> rate limit -> SSRF re-check -> POST pinned IP -> record (fenced by lease)
-        |                                                                                  |
-        v                                                                                  v
-  your receiver (verifies Relaybox-Signature)                           retry with backoff, or dead letter
+        v  immediate attempt after the response (after()); Supabase Cron calls /api/internal/pump every minute as the safety net
+  claim with lease -> circuit breaker -> rate limit -> SSRF re-check -> POST to the pinned IP -> record (fenced by lease)
+        |                                                                                          |
+        v                                                                                          v
+  your receiver (verifies Relaybox-Signature)                                   retry with backoff, or dead letter
 ```
 
-> **Live demo note:** the hosted demo runs on Render's free tier, which sleeps when idle. The first load after a quiet spell can take about a minute while the API wakes up. Deployment steps are in [docs/deploy-render-vercel.md](docs/deploy-render-vercel.md).
+> **Free-tier note:** the hosted demo runs on Vercel Hobby and Supabase Free. Supabase pauses a project after about a week without activity, and the first request after that fails until it is resumed. Deployment steps are in [docs/deploy-vercel-supabase.md](docs/deploy-vercel-supabase.md).
 
 ## What it proves
 
+Tests run against real Postgres (`web/src/**/*.test.ts`).
+
 | Problem | How | Tests |
 |---|---|---|
-| Provider signatures | Stripe timestamped HMAC-SHA256 with a 300 s window, Paystack HMAC-SHA512, GitHub `X-Hub-Signature-256`, all `hash_equals` | `tests/Unit/SignatureVerifierTest.php` |
-| Durable before ack, dedupe | Event and deliveries in one transaction; unique `(source_id, provider_event_id)` with `ON CONFLICT DO NOTHING` | `tests/Feature/IngestTest.php` |
-| At-least-once, worker crashes | Lease token on claim, outcomes fenced by the token, `relay:pump` re-queues expired leases and lost jobs | `tests/Feature/DeliveryEngineTest.php` |
-| SSRF | Scheme, port and userinfo rules; every A/AAAA must be public; numeric host forms refused; re-checked per attempt; connection pinned with `CURLOPT_RESOLVE`; no redirects; env proxies ignored | `tests/Unit/UrlGuardTest.php`, `tests/Feature/RealHttpDeliveryTest.php` (real sockets) |
-| Back-pressure | Per-destination rate limit and circuit breaker (closed, open, single half-open probe); deferrals spend no attempts | `tests/Feature/BackPressureTest.php` |
-| Safe replay | `Idempotency-Key` per user, stored with the new deliveries in one transaction; stable outbound `Idempotency-Key` | `tests/Feature/EventApiTest.php` |
-| Secrets at rest | Laravel `encrypted` cast (AES-256 + MAC), write-only via API, `relay:reencrypt-secrets` for key rotation | `tests/Feature/SourceApiTest.php`, `tests/Feature/DestinationApiTest.php` |
-| Auth and ownership | Sanctum tokens held server-side by the dashboard; login throttled per account and per IP; policies on every resource | `tests/Feature/AuthTest.php` and the API tests above |
+| Provider signatures | Stripe timestamped HMAC-SHA256 with a 300 s window, Paystack HMAC-SHA512, GitHub `X-Hub-Signature-256`, computed over the raw bytes, constant-time compare | `server/ingest/verifiers.test.ts` |
+| Durable before ack, dedupe | Event and deliveries in one transaction; unique `(source_id, provider_event_id)` with `ON CONFLICT DO NOTHING`; 10 concurrent copies of one event produce one row | `server/ingest/ingest.test.ts` |
+| At-least-once, crashes | Lease token on claim (10 parallel claims, one winner), outcomes fenced by the token, the pump recovers expired leases; errors before sending spend an attempt so poison deliveries dead-letter | `server/delivery/engine.test.ts`, `pump.test.ts` |
+| SSRF | Scheme, port and userinfo rules; every A/AAAA must be public; numeric host forms refused; re-checked per attempt with a DNS deadline; connection pinned to the checked IP through the socket `lookup`; no redirects; env proxies ignored | `server/delivery/url-guard.test.ts`, `real-http.test.ts` (real sockets) |
+| Back-pressure | Per-destination rate limit and circuit breaker (closed, open, one half-open probe won by exactly one of several racing workers); deferrals spend no attempts; the pump takes at most 10 due rows per destination per run | `server/delivery/backpressure.test.ts`, `pump.test.ts` |
+| Safe replay | `Idempotency-Key` per user, stored with the new deliveries in one transaction; 8 concurrent identical requests create one replay; stable outbound `Idempotency-Key` | `server/events.test.ts` |
+| Secrets at rest | AES-256-GCM with a key id, previous keys for rotation, re-encrypt endpoint; secrets write-only (destination secret shown once) | `server/foundation.test.ts`, `sources.test.ts`, `destinations.test.ts` |
+| Auth and ownership | scrypt passwords, hashed session tokens with expiry, httpOnly cookie for the dashboard and Bearer for the API; limits per IP, per account and IP, per account, and per user, all shared across serverless instances through Postgres; 403 on every other user's resource | `server/auth.test.ts` and the API tests above |
+| Supabase isolation | Own schema, `anon` and `authenticated` revoked, RLS on every table | `server/foundation.test.ts` |
 
 Design decisions are in [docs/adr](docs/adr), the plan in [PLAN.md](PLAN.md), and the endpoints in [docs/api.md](docs/api.md).
 
 ## Stack
 
-Laravel 13 (PHP 8.4), PostgreSQL, Redis queues, Next.js 16 (TypeScript), Pest, Vitest, k6, Docker Compose, GitHub Actions.
+Next.js 16 (TypeScript, route handlers and server components), postgres.js, PostgreSQL 17 (Supabase in production), Vitest, GitHub Actions. Legacy: Laravel 13 API in `api/`.
 
 ```
-api/     Laravel API, ingest endpoint, delivery engine, workers
-web/     Next.js dashboard
-infra/   Docker Compose, Dockerfiles, k6 script, reference receiver
-docs/    ADRs and API reference
+web/     Next.js app: dashboard, /api/v1 JSON API, /api/ingest, /api/internal (pump, re-encrypt)
+  src/server/       services: auth, sources, destinations, ingest, delivery engine, replay
+  db/migrations/    SQL migrations (applied by npm run db:migrate)
+  db/supabase/      Supabase Cron setup
+api/     Legacy Laravel API (reference until removed)
+infra/   Reference receiver, k6 script, legacy Docker files
+docs/    ADRs, API reference, deploy guides
 ```
 
 ## Local setup
 
-Requirements: PHP 8.4 with `pdo_pgsql` and `redis`, Composer, Node 24, PostgreSQL, Redis.
+Requirements: Node 24 and PostgreSQL 15 or later on `127.0.0.1:5432`.
 
-```bash
-# API
-cd api
-composer install
-cp .env.example .env
-php artisan key:generate
-# Create the databases (relaybox and relaybox_test), then set DB_* in .env.
-php artisan migrate
-php artisan serve --port=8010          # API on http://127.0.0.1:8010
-php artisan queue:work redis --queue=deliveries,default --tries=1   # worker (separate terminal)
-php artisan schedule:work              # runs relay:pump every minute (separate terminal)
-
-# Dashboard
-cd ../web
+```powershell
+cd web
 npm install
-echo "RELAYBOX_API_URL=http://127.0.0.1:8010" > .env.local
-npm run dev                            # http://localhost:3000
+Copy-Item .env.example .env.local
 ```
 
-Set `APP_URL` in `api/.env` to the API's public URL; ingest URLs shown in the dashboard are built from it.
+Edit `web/.env.local`:
+
+- `DATABASE_URL=postgres://postgres@127.0.0.1:5432/relaybox_next` (create the `relaybox_next` database first)
+- `RELAYBOX_ENCRYPTION_KEY`: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`
+- `RELAYBOX_CRON_SECRET`: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`
+- To deliver to your own machine: `RELAYBOX_ALLOW_HTTP=true` and `RELAYBOX_SSRF_ALLOW_PRIVATE=true` (ignored in production).
+
+```powershell
+npm run db:migrate
+npm run dev          # http://localhost:3101
+```
+
+Locally nothing calls the pump on a schedule. Deliveries are attempted right after ingest and replay; to run retries, call the pump yourself:
+
+```powershell
+curl.exe -X POST http://localhost:3101/api/internal/pump -H "Authorization: Bearer <RELAYBOX_CRON_SECRET>"
+```
 
 ### Try it end to end
 
-1. Register at `http://localhost:3000/register` and create a Stripe source with any signing secret, for example `whsec_local_demo_secret`.
-2. To deliver to your own machine, set `RELAYBOX_ALLOW_HTTP=true` and `RELAYBOX_SSRF_ALLOW_PRIVATE=true` in `api/.env` (local only; private targets are always refused in production), and restart the API and worker.
-3. Add a destination `http://127.0.0.1:8443/hook` on the source page and copy the signing secret it shows once.
-4. Run the reference receiver: `RELAYBOX_SECRET=rbx_... php -S 127.0.0.1:8443 infra/receiver/index.php`
-5. Send a signed test event (bash):
+1. Register at `http://localhost:3101/register` and create a Stripe source with signing secret `whsec_local_demo_secret`.
+2. Add a destination `http://127.0.0.1:8443/hook` and copy the signing secret it shows once.
+3. Run the reference receiver: `RELAYBOX_SECRET=rbx_... php -S 127.0.0.1:8443 infra/receiver/index.php` (or any server that logs requests).
+4. Send a signed test event (bash):
 
    ```bash
-   URL=http://127.0.0.1:8010/api/ingest/<token from the dashboard>
+   URL=http://localhost:3101/api/ingest/<token from the dashboard>
    BODY='{"id":"evt_demo_1","type":"charge.succeeded"}'
    T=$(date +%s)
    SIG=$(printf '%s' "$T.$BODY" | openssl dgst -sha256 -hmac whsec_local_demo_secret | sed 's/^.* //')
    curl -X POST "$URL" -H 'Content-Type: application/json' -H "Stripe-Signature: t=$T,v1=$SIG" --data-binary "$BODY"
    ```
 
-   Send it twice to see `"duplicate": true`. The receiver logs `signature_valid: true`. Append `?fail` to the destination URL to watch retries, dead letters and the circuit breaker, then replay from the event page.
-
-### Docker Compose
-
-```bash
-cp api/.env.example api/.env    # set APP_KEY: php artisan key:generate --show
-docker compose -f infra/docker-compose.yml up --build
-```
-
-Runs PostgreSQL, Redis, the API (port 8000), a queue worker, the scheduler and the dashboard (port 3000). To throttle logins per browser IP, set the same `RELAYBOX_DASHBOARD_KEY` (32+ characters) in `api/.env` and the web service, plus `RELAYBOX_TRUST_PROXY=true` on the web service only if a proxy in front of it overwrites `X-Forwarded-For`.
+   Send it twice to see `"duplicate": true`. The receiver logs `signature_valid: true`. Replay it from the event page.
 
 ## Verifying deliveries on the receiver side
 
@@ -105,35 +106,24 @@ Recompute the HMAC over the raw body, compare in constant time, and reject times
 
 ## Tests and checks
 
-```bash
-cd api && vendor/bin/pint --test && php artisan test
-cd web && npm run lint && npm test && npm run build
+```powershell
+cd web
+npm run lint
+npm run typecheck
+npm test        # creates and migrates relaybox_next_test on the local Postgres
+npm run build
+npm audit
 ```
 
-Load test (needs [k6](https://k6.io)); raise the ingest throttles first:
-
-```bash
-k6 run -e BASE_URL=http://127.0.0.1:8010 -e INGEST_TOKEN=... -e STRIPE_SECRET=... infra/k6/ingest.js
-```
+`RELAYBOX_TEST_DATABASE_URL` points tests elsewhere (the database name must end in `_test`). CI runs the same steps against a Postgres service, plus the legacy Laravel suite.
 
 ## Configuration
 
-| Variable | Default | Meaning |
-|---|---|---|
-| `RELAYBOX_ALLOW_HTTP` | `false` | Allow `http://` destinations |
-| `RELAYBOX_SSRF_ALLOW_PRIVATE` | `false` | Allow private targets; ignored when `APP_ENV=production` |
-| `RELAYBOX_ALLOWED_PORTS` | `80,443,8080,8443` | Destination ports |
-| `RELAYBOX_INGEST_MAX_BYTES` | `1048576` | Ingest body cap |
-| `RELAYBOX_INGEST_PER_TOKEN` / `_PER_IP` | `600` / `1200` | Ingest requests per minute |
-| `RELAYBOX_STRIPE_TOLERANCE` | `300` | Stripe signature window in seconds |
-| `TRUSTED_PROXIES` | empty | Load balancers allowed to set `X-Forwarded-For` (read via config, safe with `config:cache`) |
-| `RELAYBOX_DASHBOARD_KEY` | empty | Shared secret that lets the dashboard name the browser IP for login throttling |
-| `FRONTEND_URL` | empty | Dashboard origins allowed for browser CORS calls |
-| `DB_SEARCH_PATH` | `public` | Postgres schema; created by `relay:ensure-schema` |
-| `SANCTUM_EXPIRATION` | `10080` | Token lifetime in minutes |
-
-Delivery defaults (8 attempts, 10 s timeout, 120 per minute, backoff base 10 s capped at 1 h, circuit opens after 5 failures with a 30 s cooldown doubling to 30 min) are in `api/config/relaybox.php`.
+Every variable, with where to find it, is in [web/.env.example](web/.env.example). Delivery defaults (8 attempts, 10 s timeout, 120 per minute, backoff base 10 s capped at 1 h, circuit opens after 5 failures with a 30 s cooldown doubling to 30 min) are in `web/src/server/config.ts`.
 
 ## Known limits
 
-See the "Not done" section of [PLAN.md](PLAN.md).
+- **GitHub replays.** GitHub signs only the body, not the delivery id header, so a captured request can be resent with a new `X-GitHub-Delivery` and be stored as a new event. Stripe's signed timestamp prevents this for Stripe; Paystack dedupes on its body-derived key.
+- **At-least-once.** A function killed after the receiver's 2xx but before the result is recorded causes a resend; receivers should dedupe on `Idempotency-Key`.
+- **Retry timing** follows the one-minute cron; there is no delayed job per retry.
+- See also the "Not done" list in [PLAN.md](PLAN.md).

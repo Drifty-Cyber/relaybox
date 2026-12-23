@@ -49,7 +49,7 @@ describe("crypto", () => {
 
   it("hashes passwords with scrypt and verifies in constant time", async () => {
     const hash = await hashPassword("correct-horse-battery");
-    expect(hash.startsWith("scrypt$32768$8$1$")).toBe(true);
+    expect(hash.startsWith("scrypt$65536$8$2$")).toBe(true);
     expect(await verifyPassword("correct-horse-battery", hash)).toBe(true);
     expect(await verifyPassword("wrong-password", hash)).toBe(false);
     expect(await verifyPassword("x", "garbage")).toBe(false);

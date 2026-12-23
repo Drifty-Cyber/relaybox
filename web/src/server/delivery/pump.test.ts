@@ -115,3 +115,23 @@ describe("pump", () => {
     expect(count).toBe(1);
   });
 });
+
+describe("fairness", () => {
+  it("skips paused destinations and caps one destination's backlog per run", async () => {
+    const { db, t } = await import("@/test/db");
+    const { makeDestination, insertDelivery } = await import("./test-helpers");
+    const { pump } = await import("./pump");
+    const noisy = await makeDestination();
+    const paused = await makeDestination({ enabled: false });
+    const quiet = await makeDestination();
+    for (let i = 0; i < 30; i++) await insertDelivery(noisy);
+    for (let i = 0; i < 30; i++) await insertDelivery(paused);
+    const quietDelivery = await insertDelivery(quiet);
+
+    const result = await pump({ batch: 15 });
+
+    expect(result.found).toBe(11); // 10 from the noisy destination, 1 from the quiet one, none paused
+    const [row] = await db()<{ status: string }[]>`select status from ${t("deliveries")} where id = ${quietDelivery.id}`;
+    expect(row.status).not.toBe("pending");
+  });
+});

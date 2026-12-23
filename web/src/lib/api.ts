@@ -1,4 +1,12 @@
 import "server-only";
+import * as authService from "@/server/auth";
+import * as deliveryService from "@/server/deliveries";
+import * as destinationService from "@/server/destinations";
+import * as eventService from "@/server/events";
+import { HttpError, ValidationError } from "@/server/http";
+import { enforce } from "@/server/rate-limit";
+import { replayEvent } from "@/server/replay";
+import * as sourceService from "@/server/sources";
 import type {
   Delivery,
   DeliveryDetail,
@@ -9,6 +17,13 @@ import type {
   Provider,
   Source,
 } from "./types";
+
+/**
+ * The dashboard's data layer. It used to call the Laravel API over HTTP; it
+ * now calls the same services the /api/v1 routes use, in process, with the
+ * user resolved from the session token. Errors keep the ApiError shape the
+ * pages and actions already handle.
+ */
 
 export class ApiError extends Error {
   constructor(
@@ -22,158 +37,82 @@ export class ApiError extends Error {
   }
 }
 
-export function apiBaseUrl(): string {
-  const origin = (process.env.RELAYBOX_API_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
-  return `${origin}/api/v1`;
-}
-
-/** Encodes every segment, and refuses ones that could change the path. */
-export function buildUrl(segments: readonly string[], query?: Record<string, string | null | undefined>): string {
-  const path = segments
-    .map((segment) => {
-      if (segment === "" || segment === "." || segment === "..") {
-        throw new Error("Invalid path segment");
-      }
-      return encodeURIComponent(segment);
-    })
-    .join("/");
-
-  const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(query ?? {})) {
-    if (value !== null && value !== undefined && value !== "") params.set(key, value);
+function toApiError(error: unknown): never {
+  if (error instanceof ValidationError) throw new ApiError(422, error.message, error.errors);
+  if (error instanceof HttpError) {
+    const retry = Number(error.headers["Retry-After"]);
+    throw new ApiError(error.status, error.message, undefined, Number.isFinite(retry) && retry > 0 ? retry : undefined);
   }
-  const qs = params.toString();
-  return `${apiBaseUrl()}/${path}${qs ? `?${qs}` : ""}`;
+  throw error;
 }
 
-export type RequestOptions = {
-  method?: "GET" | "POST" | "PATCH" | "DELETE";
-  token?: string;
-  body?: unknown;
-  query?: Record<string, string | null | undefined>;
-  headers?: Record<string, string>;
-};
-
-export type ApiResponse<T> = { status: number; data: T; headers: Headers };
-
-export async function request<T>(segments: readonly string[], options: RequestOptions = {}): Promise<ApiResponse<T>> {
-  const headers: Record<string, string> = { Accept: "application/json", ...options.headers };
-  if (options.token) headers.Authorization = `Bearer ${options.token}`;
-  if (options.body !== undefined) headers["Content-Type"] = "application/json";
-
-  let response: Response;
+async function call<T>(fn: () => Promise<T>): Promise<T> {
   try {
-    response = await fetch(buildUrl(segments, options.query), {
-      method: options.method ?? "GET",
-      headers,
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-      cache: "no-store",
-      redirect: "error",
-      signal: AbortSignal.timeout(15_000),
-    });
-  } catch {
-    throw new ApiError(0, "Could not reach the Relaybox API. Try again shortly.");
+    return await fn();
+  } catch (error) {
+    toApiError(error);
   }
-
-  if (!response.ok) {
-    const body = (await response.json().catch(() => ({}))) as {
-      message?: unknown;
-      errors?: Record<string, string[]>;
-    };
-    const retry = Number(response.headers.get("Retry-After"));
-    throw new ApiError(
-      response.status,
-      typeof body.message === "string" && body.message ? body.message : "Something went wrong. Please try again.",
-      body.errors && typeof body.errors === "object" ? body.errors : undefined,
-      Number.isFinite(retry) && retry > 0 ? retry : undefined,
-    );
-  }
-
-  const data = response.status === 204 ? undefined : await response.json().catch(() => undefined);
-  return { status: response.status, data: data as T, headers: response.headers };
 }
 
-type Auth = { user?: { id: string; name: string; email: string }; token: string };
+/** Resolve the session user and apply the same per-user limit as the JSON API. */
+async function asUser<T>(token: string, fn: (user: authService.User) => Promise<T>): Promise<T> {
+  return call(async () => {
+    const user = await authService.userFromToken(token);
+    if (!user) throw new HttpError(401, "Unauthenticated.");
+    await enforce([{ key: `api:user:${user.id}`, max: 300, windowSeconds: 60 }]);
+    return fn(user);
+  });
+}
+
+type Auth = { user: { id: number; name: string; email: string }; token: string };
 
 export const auth = {
-  login: (email: string, password: string, clientHeaders?: Record<string, string>) =>
-    request<Auth>(["auth", "login"], {
-      method: "POST",
-      body: { email, password },
-      headers: clientHeaders,
-    }),
-  register: (
-    body: { name: string; email: string; password: string; password_confirmation: string },
-    clientHeaders?: Record<string, string>,
-  ) =>
-    request<Auth>(["auth", "register"], {
-      method: "POST",
-      body,
-      headers: clientHeaders,
-    }),
-  logout: (token: string) => request<void>(["auth", "logout"], { method: "POST", token }),
+  login: (email: string, password: string, ip: string | null) =>
+    call(async () => ({ data: (await authService.login({ email, password }, ip)) as Auth })),
+  register: (body: { name: string; email: string; password: string; password_confirmation: string }, ip: string | null) =>
+    call(async () => ({ data: (await authService.register(body, ip)) as Auth })),
+  logout: (token: string) => call(() => authService.logout(token)),
 };
 
 type Cursor = { cursor?: string | null };
 
 export const sources = {
-  list: async (token: string) => (await request<{ data: Source[] }>(["sources"], { token })).data.data,
-  get: async (token: string, id: string) => (await request<{ data: Source }>(["sources", id], { token })).data.data,
-  create: async (token: string, body: { name: string; provider: Provider; signing_secret: string }) =>
-    (await request<{ data: Source }>(["sources"], { method: "POST", token, body })).data.data,
-  remove: (token: string, id: string) => request<void>(["sources", id], { method: "DELETE", token }),
-  rotateToken: async (token: string, id: string) =>
-    (await request<{ data: Source }>(["sources", id, "rotate-token"], { method: "POST", token })).data.data,
+  list: (token: string) => asUser(token, async (u) => (await sourceService.listSources(u.id)) as Source[]),
+  get: (token: string, id: string) => asUser(token, async (u) => (await sourceService.getSource(u.id, id)) as Source),
+  create: (token: string, body: { name: string; provider: Provider; signing_secret: string }) =>
+    asUser(token, async (u) => (await sourceService.createSource(u.id, body)) as Source),
+  remove: (token: string, id: string) => asUser(token, (u) => sourceService.deleteSource(u.id, id)),
+  rotateToken: (token: string, id: string) => asUser(token, async (u) => (await sourceService.rotateToken(u.id, id)) as Source),
 };
 
 export const destinations = {
-  list: async (token: string, sourceId: string) =>
-    (await request<{ data: Destination[] }>(["sources", sourceId, "destinations"], { token })).data.data,
-  create: async (token: string, sourceId: string, body: Record<string, unknown>) =>
-    (
-      await request<{ data: Destination; signing_secret?: string }>(["sources", sourceId, "destinations"], {
-        method: "POST",
-        token,
-        body,
-      })
-    ).data,
-  update: async (token: string, id: string, body: Record<string, unknown>) =>
-    (await request<{ data: Destination }>(["destinations", id], { method: "PATCH", token, body })).data.data,
-  remove: (token: string, id: string) => request<void>(["destinations", id], { method: "DELETE", token }),
-  rotateSecret: async (token: string, id: string) =>
-    (
-      await request<{ data: Destination; signing_secret?: string }>(["destinations", id, "rotate-secret"], {
-        method: "POST",
-        token,
-      })
-    ).data,
-  resetCircuit: async (token: string, id: string) =>
-    (await request<{ data: Destination }>(["destinations", id, "reset-circuit"], { method: "POST", token })).data.data,
+  list: (token: string, sourceId: string) =>
+    asUser(token, async (u) => (await destinationService.listDestinations(u.id, sourceId)) as Destination[]),
+  create: (token: string, sourceId: string, body: Record<string, unknown>) =>
+    asUser(token, async (u) => (await destinationService.createDestination(u.id, sourceId, body)) as { data: Destination; signing_secret?: string }),
+  update: (token: string, id: string, body: Record<string, unknown>) =>
+    asUser(token, async (u) => (await destinationService.updateDestination(u.id, id, body)) as Destination),
+  remove: (token: string, id: string) => asUser(token, (u) => destinationService.deleteDestination(u.id, id)),
+  rotateSecret: (token: string, id: string) =>
+    asUser(token, async (u) => (await destinationService.rotateSecret(u.id, id)) as { data: Destination; signing_secret?: string }),
+  resetCircuit: (token: string, id: string) =>
+    asUser(token, async (u) => (await destinationService.resetCircuit(u.id, id)) as Destination),
 };
 
 export const events = {
-  list: async (token: string, query: { source?: string; type?: string; status?: string } & Cursor) =>
-    (await request<Paged<EventSummary>>(["events"], { token, query })).data,
-  get: async (token: string, id: string) => (await request<{ data: EventDetail }>(["events", id], { token })).data.data,
-  replay: async (token: string, id: string, idempotencyKey: string, destinationIds: string[]) => {
-    const res = await request<{ data: { deliveries: Delivery[] } }>(["events", id, "replay"], {
-      method: "POST",
-      token,
-      body: { destination_ids: destinationIds },
-      headers: { "Idempotency-Key": idempotencyKey },
-    });
-    return {
-      deliveries: res.data.data.deliveries,
-      replayed: res.headers.get("Idempotent-Replayed") === "true",
-    };
-  },
+  list: (token: string, query: { source?: string; type?: string; status?: string } & Cursor) =>
+    asUser(token, async (u) => (await eventService.listEvents(u, query)) as Paged<EventSummary>),
+  get: (token: string, id: string) => asUser(token, async (u) => (await eventService.showEvent(u, id)) as EventDetail),
+  replay: (token: string, id: string, idempotencyKey: string, destinationIds: string[]) =>
+    asUser(token, async (u) => {
+      const result = await replayEvent(u, id, idempotencyKey, { destination_ids: destinationIds });
+      return { deliveries: result.response.deliveries as Delivery[], replayed: result.replayed };
+    }),
 };
 
 export const deliveries = {
-  list: async (token: string, query: { status?: string } & Cursor) =>
-    (await request<Paged<Delivery>>(["deliveries"], { token, query })).data,
-  get: async (token: string, id: string) =>
-    (await request<{ data: DeliveryDetail }>(["deliveries", id], { token })).data.data,
-  retry: async (token: string, id: string) =>
-    (await request<{ data: Delivery }>(["deliveries", id, "retry"], { method: "POST", token })).data.data,
+  list: (token: string, query: { status?: string } & Cursor) =>
+    asUser(token, async (u) => (await deliveryService.listDeliveries(u, query)) as Paged<Delivery>),
+  get: (token: string, id: string) => asUser(token, async (u) => (await deliveryService.showDelivery(u, id)) as DeliveryDetail),
+  retry: (token: string, id: string) => asUser(token, async (u) => (await deliveryService.retryDelivery(u, id)) as Delivery),
 };

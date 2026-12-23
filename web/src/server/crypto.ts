@@ -28,7 +28,7 @@ export function safeEqual(a: string, b: string): boolean {
 
 /* ---------- Passwords (scrypt) ---------- */
 
-const SCRYPT = { N: 1 << 15, r: 8, p: 1, keylen: 64, maxmem: 64 * 1024 * 1024 };
+const SCRYPT = { N: 1 << 16, r: 8, p: 2, keylen: 64, maxmem: 160 * 1024 * 1024 };
 
 function scryptAsync(password: string, salt: Buffer, params = SCRYPT): Promise<Buffer> {
   return new Promise((resolve, reject) => {
@@ -97,7 +97,7 @@ export function decryptSecret(stored: string): string {
   if (version !== "v1" || !ct) throw new Error("Unrecognised ciphertext");
   const key = keys().all.get(keyId);
   if (!key) throw new Error("No key available for this ciphertext (set RELAYBOX_PREVIOUS_ENCRYPTION_KEYS)");
-  const decipher = createDecipheriv("aes-256-gcm", key.key, Buffer.from(iv, "base64"));
+  const decipher = createDecipheriv("aes-256-gcm", key.key, Buffer.from(iv, "base64"), { authTagLength: 16 });
   decipher.setAuthTag(Buffer.from(tag, "base64"));
   return Buffer.concat([decipher.update(Buffer.from(ct, "base64")), decipher.final()]).toString("utf8");
 }
