@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "next": "16.4.6",
+    "postgres": "3.4.11",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "server-only": "^0.0.1"
