@@ -1,5 +1,4 @@
 import postgres from "postgres";
-// @ts-expect-error plain ESM script without types
 import { migrate } from "../../scripts/migrate.mjs";
 import { TEST_DATABASE_URL, TEST_SCHEMA } from "./env";
 

@@ -28,7 +28,7 @@ export function db(): Sql {
       onnotice: () => {},
       transform: { undefined: null },
     };
-    globalForDb.__relayboxSql = postgres(url, options) as Sql;
+    globalForDb.__relayboxSql = postgres(url, options) as unknown as Sql;
   }
   return globalForDb.__relayboxSql;
 }

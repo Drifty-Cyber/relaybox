@@ -91,6 +91,8 @@ export function bearerToken(request: Request): string | null {
 export async function requireUser(request: Request): Promise<User> {
   const user = await userFromToken(bearerToken(request));
   if (!user) throw new HttpError(401, "Unauthenticated.");
+  // Laravel's throttle:api: 300 requests per minute per user, shared across instances.
+  await enforce([{ key: `api:user:${user.id}`, max: 300, windowSeconds: 60 }]);
   return user;
 }
 
