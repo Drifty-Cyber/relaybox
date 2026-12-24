@@ -44,7 +44,7 @@ Next.js 16 (TypeScript, route handlers and server components), postgres.js, Post
 
 ```
 src/app/            landing page (/), dashboard (/sources, /events, ...) and route handlers: /api/v1, /api/ingest, /api/internal
-src/components/     dashboard UI and the landing page (journey log, browser-only simulation)
+src/components/     dashboard UI and the landing page (one webhook's timeline, browser-only simulation)
 public/screenshots/ dashboard screenshots used on the landing page (made-up data)
 src/server/         services: auth, sources, destinations, ingest, delivery engine, replay
 src/lib/            dashboard data layer and helpers

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
+import { grotesk, mono } from "./fonts";
 import "./globals.css";
 
 const appUrl = (process.env.RELAYBOX_APP_URL || "http://localhost:3101").replace(/\/+$/, "");
@@ -23,7 +24,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   await connection();
 
   return (
-    <html lang="en" className="h-full antialiased">
+    <html lang="en" className={`${grotesk.variable} ${mono.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col">{children}</body>
     </html>
   );

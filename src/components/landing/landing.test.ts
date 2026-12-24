@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { JourneyLog } from "./journey-log";
 import { RelayDemo } from "./relay-demo";
 
 describe("landing simulation", () => {
@@ -14,7 +13,9 @@ describe("landing simulation", () => {
     expect(html).toContain('role="switch"');
     expect(html).toContain('aria-checked="false"');
     expect(html).toContain('role="log"');
-    expect(html).toContain("Send a sample webhook");
+    expect(html).toContain("Send another webhook");
+    expect(html).toContain("503 from receiver; a retry is scheduled");
+    expect(html).toContain("evt_sim_001");
   });
 
   it("makes no network calls: no fetch, XHR, WebSocket, beacon or server action in its source", () => {
@@ -24,14 +25,8 @@ describe("landing simulation", () => {
     }
   });
 
-  it("labels the hero log as illustrative", () => {
-    const html = renderToStaticMarkup(createElement(JourneyLog));
-    expect(html).toContain("sample log");
-    expect(html).toContain("Illustrative entries");
-  });
-
   it("contains no em dashes in landing copy", () => {
-    for (const file of ["relay-demo.tsx", "journey-log.tsx", "../../app/page.tsx", "../../app/opengraph-image.tsx"]) {
+    for (const file of ["relay-demo.tsx", "log-entry.tsx", "../../app/page.tsx", "../../app/opengraph-image.tsx"]) {
       expect(readFileSync(join(__dirname, file), "utf8")).not.toContain("\u2014");
     }
   });

@@ -33,7 +33,22 @@ type Action =
   | { type: "update"; id: string; patch: Partial<Delivery> }
   | { type: "reset" };
 
-const initial = (): State => ({ events: [], deliveries: [], log: [], seq: 0, lineSeq: 0, startedAt: Date.now() });
+/** The page's sample webhook, just after attempt 1 failed. The retry starts when the section is on screen. */
+const SEED_LOG: Omit<LogLine, "id">[] = [
+  { t: 0, tone: "info", stage: "received", text: "POST /api/ingest/…  stripe  charge.succeeded  (70 bytes)" },
+  { t: 4, tone: "ok", stage: "verified", text: "Stripe-Signature t=1798021447 v1 matches" },
+  { t: 11, tone: "ok", stage: "stored", text: 'evt_sim_001 and 1 delivery committed; 200 {"duplicate":false}' },
+  { t: 300, tone: "fail", stage: "attempt 1", text: "503 from receiver; a retry is scheduled" },
+];
+
+const initial = (): State => ({
+  events: [{ id: "evt_sim_001", providerId: "evt_3Qx1demo" }],
+  deliveries: [{ id: "dlv_seed", eventId: "evt_sim_001", kind: "initial", status: "pending", attempts: 1, nextAt: null }],
+  log: SEED_LOG.map((line, i) => ({ ...line, id: i + 1 })),
+  seq: 1,
+  lineSeq: SEED_LOG.length,
+  startedAt: Date.now() - 300,
+});
 
 function reducer(state: State, action: Action): State {
   switch (action.type) {
@@ -107,6 +122,30 @@ export function RelayDemo() {
     return () => clearInterval(id);
   }, [waiting]);
 
+  // When the section first comes into view, the seeded delivery's retry starts counting down.
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el || armed) return;
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) setArmed(true);
+    }, { threshold: 0.35 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [armed]);
+
+  useEffect(() => {
+    if (!armed) return;
+    const seed = stateRef.current.deliveries.find((d) => d.id === "dlv_seed");
+    if (seed && seed.status === "pending" && seed.nextAt === null) {
+      const wait = BACKOFF_SECONDS[0];
+      dispatch({ type: "update", id: "dlv_seed", patch: { nextAt: Date.now() + wait * 1000 } });
+      dispatch({ type: "log", tone: "warn", stage: "scheduled", text: `retry 2 in ${wait} s (backoff, shortened for the demo)` });
+      later(wait * 1000, () => attemptRef.current?.("dlv_seed"));
+    }
+  }, [armed, state.seq, later]);
+
   useEffect(() => {
     const el = logRef.current;
     if (el) el.scrollTop = el.scrollHeight;
@@ -136,6 +175,9 @@ export function RelayDemo() {
     },
     [later],
   );
+
+  const attemptRef = useRef<((id: string) => void) | null>(null);
+  attemptRef.current = attempt;
 
   const enqueue = useCallback(
     (eventId: string, kind: Delivery["kind"]) => {
@@ -181,15 +223,19 @@ export function RelayDemo() {
     timers.current.forEach(clearTimeout);
     timers.current.clear();
     dispatch({ type: "reset" });
+    setReceiverUp(false);
+    setArmed(false);
+    // Re-arm on the next frame so the observer sees the section again.
+    requestAnimationFrame(() => setArmed(true));
   }
 
   const btn =
     "inline-flex h-10 items-center justify-center rounded-md border px-3.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50";
-  const primary = `${btn} border-lp-ink bg-lp-ink text-lp-paper hover:opacity-90`;
+  const primary = `${btn} border-lp-accent bg-lp-accent text-lp-on-accent hover:opacity-90`;
   const secondary = `${btn} border-lp-line bg-lp-surface text-lp-ink hover:border-lp-ink`;
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
+    <div ref={rootRef} className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">
       <div className="flex flex-col gap-4 rounded-lg border border-lp-line bg-lp-surface p-4">
         <p className="rounded-md bg-lp-warn-soft px-3 py-2 text-xs font-medium text-lp-warn">
           Simulation. It runs in your browser on sample data; nothing is sent anywhere.
@@ -206,7 +252,7 @@ export function RelayDemo() {
         <div className="flex flex-col gap-2">
           <span className="text-xs font-semibold uppercase tracking-wider text-lp-muted">Provider</span>
           <button type="button" onClick={send} className={primary}>
-            Send a sample webhook
+            Send another webhook
           </button>
           <button type="button" onClick={resend} disabled={state.events.length === 0} className={secondary}>
             Send it again (duplicate)
@@ -214,10 +260,9 @@ export function RelayDemo() {
         </div>
 
         <ol className="text-sm text-lp-muted">
-          <li>1. The receiver starts down. Send a webhook.</li>
-          <li>2. Watch the retries back off.</li>
-          <li>3. Bring the receiver up, or let it dead-letter.</li>
-          <li>4. Replay the event.</li>
+          <li>1. Watch the first event retry with the receiver down.</li>
+          <li>2. Bring the receiver up, or let it dead-letter.</li>
+          <li>3. Replay the event, or send another one.</li>
         </ol>
 
         <button type="button" onClick={reset} className={`${secondary} mt-auto`}>
@@ -231,33 +276,36 @@ export function RelayDemo() {
           {state.deliveries.length === 0 ? (
             <p className="px-4 py-4 text-sm text-lp-muted">No deliveries yet.</p>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[30rem] text-left font-mono text-xs">
+            <div className="relative overflow-x-auto">
+              <table className="w-full text-left font-mono text-xs sm:min-w-[30rem]">
                 <thead className="text-lp-muted">
                   <tr>
-                    <th scope="col" className="px-4 py-2 font-medium">Event</th>
-                    <th scope="col" className="px-4 py-2 font-medium">Kind</th>
-                    <th scope="col" className="px-4 py-2 font-medium">Status</th>
-                    <th scope="col" className="px-4 py-2 font-medium">Attempts</th>
-                    <th scope="col" className="px-4 py-2 font-medium">Next</th>
-                    <th scope="col" className="px-4 py-2 font-medium"><span className="sr-only">Actions</span></th>
+                    <th scope="col" className="px-4 py-2 font-medium max-sm:px-3">Event</th>
+                    <th scope="col" className="px-4 py-2 font-medium max-sm:hidden">Kind</th>
+                    <th scope="col" className="px-4 py-2 font-medium max-sm:px-3">Status</th>
+                    <th scope="col" className="px-4 py-2 font-medium max-sm:px-3">Attempts</th>
+                    <th scope="col" className="px-4 py-2 font-medium max-sm:px-3 max-sm:hidden">Next</th>
+                    <th scope="col" className="px-4 py-2 font-medium max-sm:px-3"><span className="sr-only">Actions</span></th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-lp-line/70">
                   {state.deliveries.map((d) => (
                     <tr key={d.id}>
-                      <td className="px-4 py-2 text-lp-ink">{d.eventId}</td>
-                      <td className="px-4 py-2 text-lp-muted">{d.kind}</td>
-                      <td className="px-4 py-2">
+                      <td className="px-4 py-2 max-sm:px-3 text-lp-ink max-sm:px-3">
+                        {d.eventId}
+                        {d.kind === "replay" && <span className="block text-lp-muted sm:hidden">replay</span>}
+                      </td>
+                      <td className="px-4 py-2 max-sm:px-3 text-lp-muted max-sm:hidden">{d.kind}</td>
+                      <td className="px-4 py-2 max-sm:px-3">
                         <span className={`rounded px-1.5 py-0.5 ${statusChip[d.status]}`}>{d.status}</span>
                       </td>
-                      <td className="px-4 py-2 tabular-nums text-lp-ink">
+                      <td className="px-4 py-2 max-sm:px-3 tabular-nums text-lp-ink">
                         {d.attempts}/{MAX_ATTEMPTS}
                       </td>
-                      <td className="px-4 py-2 tabular-nums text-lp-muted">
+                      <td className="px-4 py-2 max-sm:px-3 tabular-nums text-lp-muted max-sm:hidden">
                         {d.nextAt ? `${Math.max(0, Math.ceil((d.nextAt - now) / 1000))} s` : "none"}
                       </td>
-                      <td className="px-4 py-2 text-right">
+                      <td className="px-4 py-2 max-sm:px-3 text-right">
                         {d.status !== "pending" && (
                           <button type="button" onClick={() => replay(d.eventId)} className="rounded border border-lp-line px-2 py-1 font-sans text-xs font-medium text-lp-ink hover:border-lp-ink">
                             Replay
@@ -277,10 +325,10 @@ export function RelayDemo() {
           <ol ref={logRef} role="log" aria-live="polite" aria-label="Simulation log" className="h-72 overflow-y-auto px-4 py-3 font-mono text-[12px] leading-6">
             {state.log.length === 0 && <li className="text-lp-muted">Waiting for a webhook.</li>}
             {state.log.map((line) => (
-              <li key={line.id} className="lp-enter grid grid-cols-[4.75rem_5.5rem_1fr] gap-x-2 max-sm:grid-cols-[4.75rem_1fr]">
+              <li key={line.id} className="lp-enter flex flex-wrap gap-x-3 py-0.5 sm:grid sm:grid-cols-[4.75rem_5.5rem_1fr] sm:gap-x-2 sm:py-0">
                 <span className="whitespace-pre text-lp-muted tabular-nums">{formatT(line.t)}</span>
                 <span className={toneText[line.tone]}>{line.stage}</span>
-                <span className="break-words text-lp-ink max-sm:col-span-2 max-sm:pl-[5.25rem] max-sm:-mt-1">{line.text}</span>
+                <span className="basis-full break-words text-lp-ink sm:basis-auto">{line.text}</span>
               </li>
             ))}
           </ol>
