@@ -123,7 +123,7 @@ export async function resetCircuit(_prev: ActionState, data: FormData): Promise<
   if (!id) return BAD_ID;
   return run(async (token) => {
     await destinations.resetCircuit(token, id);
-    return { ok: true, message: "Circuit reset." };
+    return { ok: true, message: "Circuit reset. Waiting deliveries are due now." };
   });
 }
 
@@ -149,10 +149,14 @@ export async function deleteDestination(_prev: ActionState, data: FormData): Pro
 export async function retryDelivery(_prev: ActionState, data: FormData): Promise<ActionState> {
   const id = uuidField(data, "id");
   if (!id) return BAD_ID;
-  return run(async (token) => {
-    await deliveries.retry(token, id);
+  let waiting = false;
+  const result = await run(async (token) => {
+    waiting = (await deliveries.retry(token, id)).circuit_open_until !== null;
     return { ok: true, message: "Queued for retry." };
   });
+  // The row leaves the dead letters, so go where the open circuit is explained.
+  if (waiting) redirect(`/deliveries/${id}`);
+  return result;
 }
 
 export async function replayEvent(_prev: ActionState, data: FormData): Promise<ActionState> {

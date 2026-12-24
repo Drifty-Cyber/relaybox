@@ -20,3 +20,4 @@ A replay of thousands of events, or a provider burst, can flood a receiver. A re
 
 - Deferrals do not count as attempts, so a long outage delays deliveries rather than dead-lettering them. Dead-lettering is reserved for a receiver that is reachable but keeps failing.
 - State changes are single-row conditional updates, so they are safe under concurrent workers without explicit locks.
+- A dead delivery that is retried while the circuit is open only queues. The dashboard says so and links to Reset circuit. A reset also makes the deliveries the circuit was holding due at once, tries up to 10 immediately and leaves the rest to the pump.

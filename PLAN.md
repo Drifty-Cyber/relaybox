@@ -53,7 +53,7 @@ Later: payload transforms, fan-in from custom HMAC sources, per-team accounts, r
 
 ### 1. Dedupe on provider event IDs
 
-Providers retry their own webhooks, so the same event arrives more than once. Each provider gives (or implies) a stable ID: Stripe's `id`, GitHub's `X-GitHub-Delivery`, and for Paystack (no event ID) a derived key of `event` plus `data.id`, falling back to a body hash. A unique index on `(source_id, provider_event_id)` plus `INSERT ... ON CONFLICT DO NOTHING` makes concurrent duplicates collapse to one row; the loser is acknowledged with `duplicate: true` and creates no deliveries. Proof: tests that send the same event twice and concurrently.
+Providers retry their own webhooks, so the same event arrives more than once. Each provider gives (or implies) a stable ID: Stripe's `id`, GitHub's `X-GitHub-Delivery`, and for Paystack (no event ID) a derived key of `event`, `data.id` and a hash of the signed body, so two updates of one object are both kept. A unique index on `(source_id, provider_event_id)` plus `INSERT ... ON CONFLICT DO NOTHING` makes concurrent duplicates collapse to one row; the loser is acknowledged with `duplicate: true` and creates no deliveries. Proof: tests that send the same event twice and concurrently.
 
 ### 2. At-least-once delivery that survives a worker crash
 

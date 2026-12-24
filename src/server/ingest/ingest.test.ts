@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/ingest/[token]/route";
 import { scheduleAttempts } from "@/server/delivery/dispatch";
@@ -75,7 +75,44 @@ describe("POST /api/ingest/{token}", () => {
     });
 
     expect([a.status, b.status]).toEqual([200, 200]);
-    expect((await events()).map((e) => e.provider_event_id)).toEqual(["charge.success:9", "d-1"]);
+    expect((await events()).map((e) => e.provider_event_id)).toEqual([`charge.success:9:sha256:${createHash("sha256").update(p).digest("hex")}`, "d-1"]);
+  });
+
+  it("keeps every Paystack update of one object and dedupes only identical bytes", async () => {
+    const s = await source("paystack", "sk_test_x");
+    await createDestination(s.id);
+    const post = (body: string) => send(s.ingest_token, body, { "x-paystack-signature": hmac("sha512", "sk_test_x", body) });
+    const pending = '{"event":"invoice.update","data":{"id":7,"status":"pending"}}';
+    const success = '{"event":"invoice.update","data":{"id":7,"status":"success"}}';
+
+    const first = await post(pending);
+    const second = await post(success);
+    const again = await post(success);
+
+    expect([first, second, again].map((r) => r.body.duplicate)).toEqual([false, false, true]);
+    expect(again.body.event_id).toBe(second.body.event_id);
+    expect((await events()).map((e) => e.payload).sort()).toEqual([pending, success].sort());
+    expect(await deliveries()).toHaveLength(2);
+  });
+
+  it("recognises a redelivery of a Paystack event stored under the old key, but not a different body", async () => {
+    const s = await source("paystack", "sk_test_x");
+    const other = await source("paystack", "sk_test_x");
+    await createDestination(s.id);
+    const post = (token: string, body: string) => send(token, body, { "x-paystack-signature": hmac("sha512", "sk_test_x", body) });
+    const old = '{"event":"invoice.update","data":{"id":7,"status":"pending"}}';
+    const update = '{"event":"invoice.update","data":{"id":7,"status":"success"}}';
+    const [row] = await db()`
+      insert into ${t("webhook_events")} (source_id, provider, provider_event_id, event_type, headers, payload, payload_sha256, received_at)
+      values (${s.id}, 'paystack', 'invoice.update:7', 'invoice.update', ${db().json({})}, ${old},
+              ${createHash("sha256").update(old).digest("hex")}, now())
+      returning id`;
+
+    expect((await post(s.ingest_token, old)).body).toEqual({ received: true, event_id: row.id, duplicate: true });
+    expect(await deliveries()).toHaveLength(0);
+    expect((await post(s.ingest_token, update)).body.duplicate).toBe(false);
+    expect((await post(other.ingest_token, old)).body.duplicate).toBe(false);
+    expect(await events()).toHaveLength(3);
   });
 
   it("dedupes a provider retry of the same event", async () => {
@@ -157,6 +194,42 @@ describe("POST /api/ingest/{token}", () => {
     expect((await send(s.ingest_token, body, {})).status).toBe(413);
     expect(await events()).toHaveLength(0);
     expect((await counters(s.id)).rejected).toBe(0);
+  });
+
+  /** Send a body with no Content-Length: `chunks` pieces of 60 bytes, then end or stall. */
+  async function sendStream(chunks: number, stall = false) {
+    vi.stubEnv("RELAYBOX_INGEST_MAX_BYTES", "100");
+    const s = await source();
+    const seen = { pulled: 0, cancelled: false };
+    const body = new ReadableStream({
+      pull(controller) {
+        if (seen.pulled < chunks) {
+          seen.pulled++;
+          controller.enqueue(new Uint8Array(60));
+        } else if (stall) return new Promise(() => {});
+        else controller.close();
+      },
+      cancel() {
+        seen.cancelled = true;
+      },
+    });
+    const init = { method: "POST", body, duplex: "half" } as RequestInit;
+    const response = await POST(new Request(`http://localhost:3101/api/ingest/${s.ingest_token}`, init), ctx({ token: s.ingest_token }));
+    return { status: response.status, connection: response.headers.get("connection"), ...seen };
+  }
+
+  it("reads out a slightly oversized body of undeclared length, so the connection stays usable", async () => {
+    expect(await sendStream(3)).toEqual({ status: 413, connection: null, pulled: 3, cancelled: false });
+  });
+
+  it("stops reading an endless body and closes the connection", async () => {
+    const result = await sendStream(Infinity);
+    expect(result).toMatchObject({ status: 413, connection: "close", cancelled: true });
+    expect(result.pulled).toBeLessThanOrEqual(6);
+  });
+
+  it("does not wait forever for the rest of an oversized body", async () => {
+    expect(await sendStream(2, true)).toMatchObject({ status: 413, connection: "close", cancelled: true });
   });
 
   it.each([Buffer.from('{"x":"\xff"}', "latin1"), Buffer.from("{}\u0000")])(

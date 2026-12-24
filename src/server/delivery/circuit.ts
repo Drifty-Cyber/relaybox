@@ -8,6 +8,9 @@ import { db, t } from "../db";
  * need no extra locking.
  */
 
+/** `last_error` of a delivery that was put back because the circuit was open. */
+export const CIRCUIT_OPEN = "Circuit open";
+
 export type CircuitDecision =
   | { allowed: true; probe: boolean; deferUntil: null }
   | { allowed: false; probe: false; deferUntil: Date };

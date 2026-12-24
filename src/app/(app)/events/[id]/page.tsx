@@ -35,7 +35,7 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
     <>
       <div className="flex flex-col gap-1">
         <h1 className="text-2xl font-semibold tracking-tight">{event.event_type ?? "Event"}</h1>
-        <p className="text-sm text-neutral-500">
+        <p className="text-sm break-words text-neutral-500">
           {event.source_name} ({event.provider}) | received {formatDate(event.received_at)}
           {event.provider_event_id ? ` | provider id ${event.provider_event_id}` : ""}
         </p>

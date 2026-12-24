@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { GET as listDeliveriesRoute } from "@/app/api/v1/deliveries/route";
 import { POST as retryRoute } from "@/app/api/v1/deliveries/[id]/retry/route";
 import { GET as showDeliveryRoute } from "@/app/api/v1/deliveries/[id]/route";
+import { POST as resetRoute } from "@/app/api/v1/destinations/[id]/reset-circuit/route";
 import { POST as replayRoute } from "@/app/api/v1/events/[id]/replay/route";
 import { GET as showEventRoute } from "@/app/api/v1/events/[id]/route";
 import { GET as listEventsRoute } from "@/app/api/v1/events/route";
@@ -351,5 +352,48 @@ describe("dead letter retry", () => {
 
     const again = await retryRoute(req("POST", `/api/v1/deliveries/${d.deliveryId}/retry`, { token }), ctx({ id: d.deliveryId }));
     expect(again.status).toBe(409);
+  });
+
+  it("reports an open circuit on the retry, and a reset sends the waiting delivery without the old cooldown", async () => {
+    const { user, token } = await createUser();
+    const d = await pendingDelivery({ userId: user.id });
+    const until = new Date(Date.now() + 30 * 60_000);
+    await db()`update ${t("deliveries")} set status = 'dead', attempts = 8, dead_at = now() where id = ${d.deliveryId}`;
+    await db()`update ${t("destinations")} set circuit_state = 'open', circuit_open_count = 7, circuit_opened_until = ${until} where id = ${d.destinationId}`;
+    const show = async () =>
+      (await (await showDeliveryRoute(req("GET", `/api/v1/deliveries/${d.deliveryId}`, { token }), ctx({ id: d.deliveryId }))).json()).data;
+    const openUntil = until.toISOString().replace(/\.\d{3}Z$/, "+00:00");
+
+    const listed = await (await listDeliveriesRoute(req("GET", "/api/v1/deliveries?status=dead", { token }))).json();
+    expect(listed.data[0]).toMatchObject({ source_id: d.sourceId, circuit_open_until: openUntil });
+
+    const res = await retryRoute(req("POST", `/api/v1/deliveries/${d.deliveryId}/retry`, { token }), ctx({ id: d.deliveryId }));
+    expect((await res.json()).data).toMatchObject({ status: "pending", source_id: d.sourceId, circuit_open_until: openUntil });
+    await flushScheduled();
+    expect(received).toHaveLength(0);
+    expect(await show()).toMatchObject({ status: "pending", next_attempt_at: openUntil, circuit_open_until: openUntil });
+
+    const reset = await resetRoute(req("POST", `/api/v1/destinations/${d.destinationId}/reset-circuit`, { token }), ctx({ id: d.destinationId }));
+    expect(reset.status).toBe(200);
+    await flushScheduled();
+    expect(received).toHaveLength(1);
+    expect(await show()).toMatchObject({ status: "delivered", circuit_open_until: null });
+  });
+
+  it("a reset releases only this destination's circuit waits, not backoffs", async () => {
+    const { user, token } = await createUser();
+    const later = new Date(Date.now() + 30 * 60_000);
+    const held = await pendingDelivery({ userId: user.id });
+    await pendingDelivery({ userId: user.id });
+    await db()`update ${t("deliveries")} set next_attempt_at = ${later}, last_error = 'Circuit open'`;
+    await db()`
+      insert into ${t("deliveries")} (event_id, destination_id, kind, status, max_attempts, next_attempt_at, last_error)
+      values (${held.eventId}, ${held.destinationId}, 'replay', 'pending', 8, ${later}, 'HTTP 500')`;
+
+    await resetRoute(req("POST", `/api/v1/destinations/${held.destinationId}/reset-circuit`, { token }), ctx({ id: held.destinationId }));
+
+    const due = await db()<{ id: string }[]>`select id from ${t("deliveries")} where next_attempt_at <= now()`;
+    expect(due.map((r) => r.id)).toEqual([held.deliveryId]);
+    expect(await flushScheduled()).toEqual([held.deliveryId]);
   });
 });

@@ -67,12 +67,21 @@ describe("Stripe", () => {
 describe("Paystack", () => {
   const sign = (body: string, secret = SECRET) => ({ "x-paystack-signature": hmac("sha512", body, secret) });
 
-  it("derives the dedupe key from event and data.id", () => {
+  it("derives the dedupe key from event, data.id and the body hash", () => {
     const body = '{"event":"charge.success","data":{"id":302961,"reference":"ref"}}';
     expect(verifyPaystack(buf(body), sign(body), SECRET)).toEqual({
-      providerEventId: "charge.success:302961",
+      providerEventId: `charge.success:302961:sha256:${createHash("sha256").update(body).digest("hex")}`,
       eventType: "charge.success",
+      legacyEventId: "charge.success:302961",
     });
+  });
+
+  it("gives two updates of the same object different keys, and identical bytes the same key", () => {
+    const key = (body: string) => verifyPaystack(buf(body), sign(body), SECRET).providerEventId;
+    const pending = '{"event":"invoice.update","data":{"id":7,"status":"pending"}}';
+    const success = '{"event":"invoice.update","data":{"id":7,"status":"success"}}';
+    expect(key(pending)).not.toBe(key(success));
+    expect(key(pending)).toBe(key(pending));
   });
 
   it.each(['{"event":"transfer.success"}', '{"event":"a","data":{"id":9007199254740993}}'])(
@@ -86,7 +95,7 @@ describe("Paystack", () => {
   it("accepts an upper-case hex signature", () => {
     const body = '{"event":"a","data":{"id":1}}';
     const headers = { "x-paystack-signature": hmac("sha512", body).toUpperCase() };
-    expect(verifyPaystack(buf(body), headers, SECRET).providerEventId).toBe("a:1");
+    expect(verifyPaystack(buf(body), headers, SECRET).providerEventId).toMatch(/^a:1:sha256:[0-9a-f]{64}$/);
   });
 
   it("rejects a bad signature", () => {

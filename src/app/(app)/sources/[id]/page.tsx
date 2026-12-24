@@ -83,7 +83,7 @@ export default async function SourcePage({ params }: { params: Promise<{ id: str
       ) : (
         <ul className="flex flex-col gap-3">
           {dests.map((d) => (
-            <li key={d.id} className={`${cardCls} flex flex-col gap-3`}>
+            <li key={d.id} id={`destination-${d.id}`} className={`${cardCls} scroll-mt-4 flex flex-col gap-3`}>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium">{d.name}</span>
                 <Badge tone={d.enabled ? "green" : "neutral"}>{d.enabled ? "enabled" : "disabled"}</Badge>

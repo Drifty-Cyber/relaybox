@@ -11,7 +11,12 @@ import { cleanId, objectOrNull } from "./payload";
 export class InvalidSignature extends Error {}
 
 export type Provider = "stripe" | "paystack" | "github";
-export type VerifiedEvent = { providerEventId: string; eventType: string };
+export type VerifiedEvent = {
+  providerEventId: string;
+  eventType: string;
+  /** Key an older release stored this event under. A match counts only if the stored body is identical too. */
+  legacyEventId?: string;
+};
 export type Verifier = (body: Buffer, headers: Record<string, string>, secret: string) => VerifiedEvent;
 
 /** Constant-time comparison of a hex signature (already checked for shape) with the expected digest. */
@@ -56,7 +61,9 @@ export const verifyStripe: Verifier = (body, headers, secret) => {
 
 /**
  * `x-paystack-signature` is the hex HMAC-SHA512 of the raw body. Paystack sends
- * no event ID, so the dedupe key is "{event}:{data.id}", or a body hash.
+ * no event ID, and "{event}:{data.id}" alone is not one: two updates of the same
+ * object share it. The key therefore includes a hash of the signed bytes, so only
+ * an identical redelivery is a duplicate and a real event is never dropped.
  */
 export const verifyPaystack: Verifier = (body, headers, secret) => {
   const signature = (headers["x-paystack-signature"] ?? "").toLowerCase();
@@ -72,9 +79,11 @@ export const verifyPaystack: Verifier = (body, headers, secret) => {
   const data = payload?.data;
   const dataId = cleanId(data !== null && typeof data === "object" ? (data as Record<string, unknown>).id : null);
 
-  const key = type !== null && dataId !== null ? `${type}:${dataId}` : `sha256:${createHash("sha256").update(body).digest("hex")}`;
+  const hash = `sha256:${createHash("sha256").update(body).digest("hex")}`;
+  if (type === null || dataId === null) return { providerEventId: hash, eventType: type ?? "unknown" };
 
-  return { providerEventId: key, eventType: type ?? "unknown" };
+  const object = `${type}:${dataId}`;
+  return { providerEventId: `${object}:${hash}`, eventType: type, legacyEventId: object };
 };
 
 /**

@@ -147,7 +147,7 @@ fresh    = |now - 1798021447| <= 300 s`}
                 Stripe get its 200. Providers retry, so the unique key per provider event makes the copies collapse: ten
                 concurrent copies of one event leave one row.
               </p>
-              <Limit>Paystack sends no event id, so its key is derived from the event name and the data id.</Limit>
+              <Limit>Paystack sends no event id, so its key is the event name, the data id and a hash of the body. A retry with different bytes is relayed again.</Limit>
             </div>
             <Artifact title="postgres">
 {`insert into webhook_events (…)

@@ -41,6 +41,7 @@ async function store(
   headers: Record<string, string>,
 ): Promise<IngestResult> {
   const now = new Date();
+  const bodyHash = sha256Hex(body);
   const stored: Record<string, string> = {};
   for (const name of STORED_HEADERS) {
     if (Object.hasOwn(headers, name)) stored[name] = headers[name];
@@ -50,11 +51,19 @@ async function store(
     // A transaction is callable like the pool; the library types drop that signature.
     const sql = tx as unknown as Sql;
 
+    // A redelivery of an event stored before the key format changed is still a duplicate.
+    if (verified.legacyEventId !== undefined) {
+      const [legacy] = await sql<{ id: string }[]>`
+        select id from ${t("webhook_events")}
+        where source_id = ${source.id} and provider_event_id = ${verified.legacyEventId} and payload_sha256 = ${bodyHash}`;
+      if (legacy) return { eventId: legacy.id, duplicate: true, deliveryIds: [] };
+    }
+
     const [inserted] = await sql<{ id: string }[]>`
       insert into ${t("webhook_events")}
         (source_id, provider, provider_event_id, event_type, headers, payload, payload_sha256, received_at)
       values (${source.id}, ${source.provider}, ${verified.providerEventId}, ${verified.eventType},
-              ${db().json(stored)}, ${body.toString("utf8")}, ${sha256Hex(body)}, ${now})
+              ${db().json(stored)}, ${body.toString("utf8")}, ${bodyHash}, ${now})
       on conflict (source_id, provider_event_id) do nothing
       returning id`;
 

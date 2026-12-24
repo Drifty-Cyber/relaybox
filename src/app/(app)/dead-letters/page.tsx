@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ActionForm } from "@/components/action-form";
+import { CircuitNotice } from "@/components/circuit-notice";
 import { Pager } from "@/components/pager";
 import { Empty, TableWrap, tdCls, thCls } from "@/components/ui";
 import { deliveries } from "@/lib/api";
@@ -52,6 +53,7 @@ export default async function DeadLettersPage({
                 <td className={tdCls}>{formatDate(d.dead_at)}</td>
                 <td className={tdCls}>
                   <ActionForm action={retryDelivery} fields={{ id: d.id }} label="Retry" />
+                  <CircuitNotice delivery={d} />
                 </td>
               </tr>
             ))}

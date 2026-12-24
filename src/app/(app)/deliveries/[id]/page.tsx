@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm } from "@/components/action-form";
+import { CircuitNotice } from "@/components/circuit-notice";
 import { cardCls, Empty, StatusBadge, TableWrap, tdCls, thCls } from "@/components/ui";
 import { deliveries } from "@/lib/api";
 import { formatDate, formatDuration } from "@/lib/format";
@@ -66,6 +67,7 @@ export default async function DeliveryPage({ params }: { params: Promise<{ id: s
           </div>
         </dl>
         {d.last_error && <p className="break-all text-sm text-red-700 dark:text-red-400">Last error: {d.last_error}</p>}
+        <CircuitNotice delivery={d} />
         {d.status === "dead" && (
           <div>
             <ActionForm action={retryDelivery} fields={{ id: d.id }} label="Retry" variant="primary" />

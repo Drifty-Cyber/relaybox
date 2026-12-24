@@ -2,12 +2,16 @@ import "server-only";
 import { config } from "./config";
 import { encryptSecret, randomHex } from "./crypto";
 import { db, t } from "./db";
+import { CIRCUIT_OPEN } from "./delivery/circuit";
+import { scheduleAttempts } from "./delivery/dispatch";
 import { BlockedDestination, checkUrl } from "./delivery/url-guard";
 import { HttpError, ValidationError } from "./http";
 import { iso, ownedSource, rejectNul } from "./sources";
 import { Validator } from "./validation";
 
 export const MAX_DESTINATIONS_PER_SOURCE = 20;
+/** Deliveries tried right after a circuit reset; the pump sends the rest at its usual pace. */
+const RESET_ATTEMPTS = 10;
 const MAX_EVENT_TYPES = 50;
 const EVENT_TYPE_RE = /^[A-Za-z0-9_.*-]{1,100}$/;
 
@@ -194,14 +198,26 @@ export async function rotateSecret(userId: number, id: string) {
   return { data: destinationResource(row), signing_secret: secret };
 }
 
-export async function resetCircuit(userId: number, id: string) {
+/**
+ * Close the circuit and release the deliveries it was holding back. Without the second
+ * step they would keep waiting for the old cooldown (up to 30 minutes) after the reset.
+ */
+export async function resetCircuit(userId: number, id: string, now = new Date()) {
   await ownedDestination(userId, id);
-  const [row] = await db()<DestinationRow[]>`
-    update ${t("destinations")} set
-      circuit_state = 'closed', consecutive_failures = 0, circuit_open_count = 0,
-      circuit_opened_until = null, updated_at = now()
-    where id = ${id}
-    returning *`;
+  const { row, released } = await db().begin(async (tx) => {
+    const [row] = await tx<DestinationRow[]>`
+      update ${t("destinations")} set
+        circuit_state = 'closed', consecutive_failures = 0, circuit_open_count = 0,
+        circuit_opened_until = null, updated_at = ${now}
+      where id = ${id}
+      returning *`;
+    const released = await tx<{ id: string }[]>`
+      update ${t("deliveries")} set next_attempt_at = ${now}, updated_at = ${now}
+      where destination_id = ${id} and status = 'pending' and last_error = ${CIRCUIT_OPEN} and next_attempt_at > ${now}
+      returning id`;
+    return { row, released };
+  });
   if (!row) throw new HttpError(404, "Not found.");
+  scheduleAttempts(released.slice(0, RESET_ATTEMPTS).map((d) => d.id));
   return destinationResource(row);
 }

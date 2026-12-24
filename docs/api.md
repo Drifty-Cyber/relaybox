@@ -36,7 +36,7 @@ All dashboard endpoints live under `/api/v1`, take and return JSON, and need `Au
 | PATCH | `/destinations/{id}` | any of the create fields | `{ data: Destination }` |
 | DELETE | `/destinations/{id}` | | 204 |
 | POST | `/destinations/{id}/rotate-secret` | | `{ data: Destination, signing_secret }` |
-| POST | `/destinations/{id}/reset-circuit` | | `{ data: Destination }` |
+| POST | `/destinations/{id}/reset-circuit` | | `{ data: Destination }`; deliveries the open circuit was holding become due at once |
 
 `Destination`: `{ id, source_id, name, url, event_types, enabled, max_attempts, rate_limit_per_minute, timeout_seconds, circuit_state (closed, open, half_open), consecutive_failures, circuit_opened_until, created_at }`. `signing_secret` (`rbx_...`) is only returned on create and rotate. URLs failing the SSRF guard are a 422 on `url`.
 
@@ -60,11 +60,12 @@ All dashboard endpoints live under `/api/v1`, take and return JSON, and need `Au
 | POST | `/deliveries/{id}/retry` | `{ data: Delivery }`; 409 unless status is `dead` |
 
 `Delivery`: `{ id, event_id, destination_id, destination_name, kind (initial, replay), status (pending, in_flight, delivered, dead), attempts, max_attempts, next_attempt_at, last_status_code, last_error, delivered_at, dead_at, created_at }`.
+The deliveries list, a single delivery and the retry response also carry `source_id` and `circuit_open_until`: a time while the destination's circuit is open (the delivery waits until then), otherwise null.
 `Attempt`: `{ id, attempt_number, started_at, duration_ms, status_code, outcome (success, http_error, network_error, timeout, blocked), error, response_excerpt }`.
 
 ## Ingest (public)
 
-`POST /api/ingest/{token}`: the provider calls this. Body is the raw provider payload, max 1 MiB. Returns 200 `{ received: true, event_id, duplicate }`, 401 on a bad signature, 404 for an unknown token, 413 for an oversized body, 429 when throttled. A validly signed body that is not UTF-8 text (or contains NUL) is a 422, because it is stored byte for byte as text.
+`POST /api/ingest/{token}`: the provider calls this. Body is the raw provider payload, max 1 MiB. Returns 200 `{ received: true, event_id, duplicate }`, 401 on a bad signature, 404 for an unknown token, 413 for an oversized body (with `Connection: close` when it had no `Content-Length` and more than 1 MiB was still to come), 429 when throttled. A validly signed body that is not UTF-8 text (or contains NUL) is a 422, because it is stored byte for byte as text.
 
 ## Internal (Next.js backend)
 

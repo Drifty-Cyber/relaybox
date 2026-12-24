@@ -63,6 +63,9 @@ export type Delivery = {
   created_at: string;
 };
 
+/** `circuit_open_until` is set while the destination's circuit holds deliveries back. */
+export type DeliveryWithCircuit = Delivery & { source_id: string; circuit_open_until: string | null };
+
 export type EventDetail = EventSummary & {
   headers: Record<string, unknown>;
   payload: string;
@@ -80,7 +83,7 @@ export type Attempt = {
   response_excerpt: string | null;
 };
 
-export type DeliveryDetail = Delivery & { attempts_list: Attempt[] };
+export type DeliveryDetail = DeliveryWithCircuit & { attempts_list: Attempt[] };
 
 export type PageMeta = { next_cursor: string | null; prev_cursor: string | null; per_page: number };
 export type Paged<T> = { data: T[]; meta: PageMeta };

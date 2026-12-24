@@ -53,6 +53,20 @@ export const deliveryColumns = () => db()`
   d.id, d.event_id, d.destination_id, dest.name as destination_name, d.kind, d.status, d.attempts, d.max_attempts,
   d.next_attempt_at, d.last_status_code, d.last_error, d.delivered_at, d.dead_at, d.created_at`;
 
+type CircuitRow = DeliveryRow & { source_id: string; circuit_open_until: Date | null };
+
+/** Extra columns for CircuitRow: set only while the destination's circuit holds deliveries back. */
+const circuitColumns = (now: Date) => db()`
+  dest.source_id,
+  case when dest.circuit_state <> 'closed' and dest.circuit_opened_until > ${now} then dest.circuit_opened_until end as circuit_open_until`;
+
+/** A Delivery plus what the owner needs to know about a wait. Not used in stored replay responses, where it would go stale. */
+const withCircuit = (row: CircuitRow) => ({
+  ...deliveryResource(row),
+  source_id: row.source_id,
+  circuit_open_until: iso(row.circuit_open_until),
+});
+
 export async function deliveriesByIds(ids: string[], sql: Db = db()): Promise<DeliveryRow[]> {
   if (ids.length === 0) return [];
   return sql<DeliveryRow[]>`
@@ -70,8 +84,8 @@ export async function listDeliveries(user: User, query: { status?: string | null
   const cursor = decodeCursor(query.cursor);
   const sql = db();
 
-  const rows = await sql<(DeliveryRow & { cursor_at: string })[]>`
-    select ${deliveryColumns()}, d.created_at::text as cursor_at
+  const rows = await sql<(CircuitRow & { cursor_at: string })[]>`
+    select ${deliveryColumns()}, ${circuitColumns(new Date())}, d.created_at::text as cursor_at
     from ${t("deliveries")} d
     join ${t("destinations")} dest on dest.id = d.destination_id
     join ${t("sources")} s on s.id = dest.source_id
@@ -83,13 +97,13 @@ export async function listDeliveries(user: User, query: { status?: string | null
     limit 26`;
 
   const { page, meta } = pageOf(rows, cursor);
-  return { data: page.map(deliveryResource), meta };
+  return { data: page.map(withCircuit), meta };
 }
 
 /** Load a delivery the user owns: 404 if missing, 403 if someone else's. */
-async function ownedDelivery(user: User, id: string): Promise<DeliveryRow> {
-  const [row] = await db()<(DeliveryRow & { owner_id: number })[]>`
-    select ${deliveryColumns()}, s.user_id as owner_id
+async function ownedDelivery(user: User, id: string, now = new Date()): Promise<CircuitRow> {
+  const [row] = await db()<(CircuitRow & { owner_id: number })[]>`
+    select ${deliveryColumns()}, ${circuitColumns(now)}, s.user_id as owner_id
     from ${t("deliveries")} d
     join ${t("destinations")} dest on dest.id = d.destination_id
     join ${t("sources")} s on s.id = dest.source_id
@@ -118,7 +132,7 @@ export async function showDelivery(user: User, id: string) {
     order by attempt_number, created_at`;
 
   return {
-    ...deliveryResource(row),
+    ...withCircuit(row),
     attempts_list: attempts.map((a) => ({
       id: a.id,
       attempt_number: Number(a.attempt_number),
@@ -146,6 +160,5 @@ export async function retryDelivery(user: User, id: string, now = new Date()) {
   if (updated.count !== 1) throw new HttpError(409, "Only dead deliveries can be retried.");
 
   scheduleAttempts([id]);
-  const [row] = await deliveriesByIds([id]);
-  return deliveryResource(row);
+  return withCircuit(await ownedDelivery(user, id, now));
 }

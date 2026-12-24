@@ -10,6 +10,7 @@ import * as sourceService from "@/server/sources";
 import type {
   Delivery,
   DeliveryDetail,
+  DeliveryWithCircuit,
   Destination,
   EventDetail,
   EventSummary,
@@ -112,7 +113,7 @@ export const events = {
 
 export const deliveries = {
   list: (token: string, query: { status?: string } & Cursor) =>
-    asUser(token, async (u) => (await deliveryService.listDeliveries(u, query)) as Paged<Delivery>),
+    asUser(token, async (u) => (await deliveryService.listDeliveries(u, query)) as Paged<DeliveryWithCircuit>),
   get: (token: string, id: string) => asUser(token, async (u) => (await deliveryService.showDelivery(u, id)) as DeliveryDetail),
-  retry: (token: string, id: string) => asUser(token, async (u) => (await deliveryService.retryDelivery(u, id)) as Delivery),
+  retry: (token: string, id: string) => asUser(token, async (u) => (await deliveryService.retryDelivery(u, id)) as DeliveryWithCircuit),
 };

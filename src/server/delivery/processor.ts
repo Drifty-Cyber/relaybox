@@ -89,7 +89,7 @@ export async function processDelivery(deliveryId: string, now?: Date): Promise<b
   // Back-pressure before any network I/O; deferrals spend no attempt (ADR 0005).
   const decision = await circuit.decide(delivery.destination_id, clock());
   if (!decision.allowed) {
-    await release(delivery, token, decision.deferUntil, "Circuit open", clock());
+    await release(delivery, token, decision.deferUntil, circuit.CIRCUIT_OPEN, clock());
     return true;
   }
 

@@ -122,11 +122,12 @@ npm audit
 
 ## Configuration
 
-Every variable, with where to find it, is in [.env.example](.env.example). Delivery defaults (8 attempts, 10 s timeout, 120 per minute, backoff base 10 s capped at 1 h, circuit opens after 5 failures with a 30 s cooldown doubling to 30 min) are in `web/src/server/config.ts`.
+Every variable, with where to find it, is in [.env.example](.env.example). Delivery defaults (8 attempts, 10 s timeout, 120 per minute, backoff base 10 s capped at 1 h, circuit opens after 5 failures with a 30 s cooldown doubling to 30 min) are in `src/server/config.ts`.
 
 ## Known limits
 
-- **GitHub replays.** GitHub signs only the body, not the delivery id header, so a captured request can be resent with a new `X-GitHub-Delivery` and be stored as a new event. Stripe's signed timestamp prevents this for Stripe; Paystack dedupes on its body-derived key.
+- **GitHub replays.** GitHub signs only the body, not the delivery id header, so a captured request can be resent with a new `X-GitHub-Delivery` and be stored as a new event. Stripe's signed timestamp prevents this for Stripe; Paystack dedupes on a key that includes a hash of the signed body.
+- **Paystack retries with different bytes.** Paystack sends no event ID, so only a byte-identical redelivery counts as a duplicate. A retry whose body differs is relayed again, because dropping it could lose a real update. It gets its own `Idempotency-Key`, so receivers should also be idempotent on the business object, for example the reference and status ([ADR 0002](docs/adr/0002-ingest-verify-store-ack.md)).
 - **At-least-once.** A function killed after the receiver's 2xx but before the result is recorded causes a resend; receivers should dedupe on `Idempotency-Key`.
 - **Retry timing** follows the 15-minute GitHub Actions schedule: retries, lease recovery and circuit probes can be up to about 15 minutes late, or later when GitHub delays scheduled runs. A delivery that keeps failing reaches the dead letters after about 2 hours. Scheduled workflows only run from the default branch, and GitHub disables them in public repositories after 60 days without activity.
 - See also the "Not done" list in [PLAN.md](PLAN.md).

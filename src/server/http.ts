@@ -50,7 +50,37 @@ export function route<A extends unknown[]>(handler: (...args: A) => Promise<Resp
   };
 }
 
-/** Read a request body up to `maxBytes`, refusing larger bodies without buffering them. */
+/** How long to wait for the rest of an oversized body before giving up on the connection. */
+const DRAIN_MS = 2_000;
+
+/** Discard up to `maxBytes` more of a body. True if it ended within the byte and time limits. */
+async function drain(reader: ReadableStreamDefaultReader<Uint8Array>, maxBytes: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), DRAIN_MS);
+  });
+  try {
+    for (let left = maxBytes; left >= 0; ) {
+      const next = await Promise.race([reader.read(), timeout]);
+      if (next === null) return false;
+      if (next.done) return true;
+      left -= next.value.byteLength;
+    }
+    return false;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Read a request body up to `maxBytes`, refusing larger bodies without buffering them.
+ *
+ * With no Content-Length the excess shows up part way, and what is left on the connection
+ * would break the next request on it. So a small excess is read and discarded, up to
+ * `maxBytes` more, and the connection stays usable. Past that it is closed.
+ */
 export async function readBody(request: Request, maxBytes: number): Promise<Buffer> {
   const declared = Number(request.headers.get("content-length") ?? "");
   if (Number.isFinite(declared) && declared > maxBytes) throw new HttpError(413, "Payload too large.");
@@ -64,8 +94,9 @@ export async function readBody(request: Request, maxBytes: number): Promise<Buff
     if (done) break;
     size += value.byteLength;
     if (size > maxBytes) {
-      await reader.cancel().catch(() => {});
-      throw new HttpError(413, "Payload too large.");
+      const drained = await drain(reader, maxBytes);
+      if (!drained) await reader.cancel().catch(() => {});
+      throw new HttpError(413, "Payload too large.", drained ? {} : { Connection: "close" });
     }
     chunks.push(value);
   }
