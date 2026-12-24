@@ -1,6 +1,6 @@
 # ADR 0008: Free-tier deployment on Render and Vercel
 
-Status: accepted
+Status: superseded by ADR 0009 and ADR 0010 (the Render container served the Laravel API, removed after commit 8e0f444).
 
 ## Context
 

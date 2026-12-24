@@ -1,6 +1,6 @@
 # Relaybox API (v1)
 
-All dashboard endpoints live under `/api/v1`, take and return JSON, and need `Authorization: Bearer <token>` unless marked public. IDs are UUIDs. Errors use Laravel's shape: `{ "message": "...", "errors": { "field": ["..."] } }` for 422, `{ "message": "..." }` otherwise. 401 unauthenticated, 403 not yours, 404 missing, 409 wrong state, 429 throttled (with `Retry-After`).
+All dashboard endpoints live under `/api/v1`, take and return JSON, and need `Authorization: Bearer <token>` unless marked public. IDs are UUIDs. Errors use a Laravel-compatible shape (kept from the first version): `{ "message": "...", "errors": { "field": ["..."] } }` for 422, `{ "message": "..." }` otherwise. 401 unauthenticated, 403 not yours, 404 missing, 409 wrong state, 429 throttled (with `Retry-After`).
 
 ## Auth
 
@@ -75,7 +75,7 @@ Both take `Authorization: Bearer <RELAYBOX_CRON_SECRET>` and fail closed (401) w
 | POST | `/api/internal/pump` | `{ found, processed, failed, left, rounds, pruned_rate_limits, pruned_sessions }`. Called every 15 minutes by GitHub Actions (`.github/workflows/pump.yml`); replaces the queue worker and `relay:pump`. Works in rounds until nothing is due or its 240 s budget is spent. |
 | POST | `/api/internal/reencrypt` | `{ sources, destinations }`: secrets rewritten under the current `RELAYBOX_ENCRYPTION_KEY`. |
 
-In the Next.js backend, timestamps keep Laravel's format (`2026-12-23T10:24:23+00:00`), a non-UUID id is a 404, and another user's resource is a 403, as before. Sessions from `/auth/login` and `/auth/register` are `rbx_` tokens used as `Authorization: Bearer` and expire after `RELAYBOX_SESSION_DAYS` (7).
+Timestamps use the format `2026-12-23T10:24:23+00:00`, a non-UUID id is a 404, and another user's resource is a 403, as before. Sessions from `/auth/login` and `/auth/register` are `rbx_` tokens used as `Authorization: Bearer` and expire after `RELAYBOX_SESSION_DAYS` (7).
 
 ## Outbound delivery format
 

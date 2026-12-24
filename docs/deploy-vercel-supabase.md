@@ -2,7 +2,7 @@
 
 > The recommended setup is [deploy-vercel-neon.md](deploy-vercel-neon.md) (own Neon database, pump on GitHub Actions, ADR 0010). This guide is the alternative for a Supabase project; it schedules the pump with Supabase Cron every minute instead. Note that `RELAYBOX_PUMP_BUDGET_MS` now defaults to 240000; with a one-minute schedule set it to 45000.
 
-Since ADR 0009 the whole of Relaybox (dashboard, JSON API, ingest endpoint and delivery engine) is the Next.js app in `web/`. There is no worker process and no Redis: Postgres holds every queue, lease, rate limit and session, and Supabase Cron calls the delivery pump every minute. The Laravel API in `api/` and the Render guide (`docs/deploy-render-vercel.md`) describe the previous architecture and stay until the old API is removed.
+Since ADR 0009 the whole of Relaybox (dashboard, JSON API, ingest endpoint and delivery engine) is the Next.js app. There is no worker process and no Redis: Postgres holds every queue, lease, rate limit and session, and Supabase Cron calls the delivery pump every minute. The Laravel API in `api/` and the Render guide (`docs/deploy-render-vercel.md`) describe the previous architecture and stay until the old API is removed.
 
 ```
 Stripe / Paystack / GitHub ──> POST /api/ingest/{token} ─┐

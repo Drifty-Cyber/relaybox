@@ -1,6 +1,6 @@
 # ADR 0002: Ingest is verify, store, then acknowledge
 
-Status: accepted (M1)
+Status: accepted (M1). The design stands; it was first built in Laravel (removed after commit 8e0f444) and now lives in `src/server/` (ADR 0009). Laravel class and command names below are historical.
 
 ## Context
 

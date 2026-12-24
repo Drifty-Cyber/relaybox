@@ -1,6 +1,6 @@
 # ADR 0001: Stack, layout and dashboard auth
 
-Status: accepted (M0)
+Status: superseded by ADR 0009 (the Laravel API and Sanctum tokens were replaced by the Next.js backend; the httpOnly-cookie idea for the dashboard still holds). The Laravel code was removed after commit 8e0f444.
 
 ## Context
 

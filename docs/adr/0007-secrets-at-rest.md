@@ -1,6 +1,6 @@
 # ADR 0007: Secrets encrypted at rest
 
-Status: accepted (M2)
+Status: accepted (M2). The design stands; it was first built in Laravel (removed after commit 8e0f444) and now lives in `src/server/` (ADR 0009). Laravel class and command names below are historical.
 
 ## Context
 

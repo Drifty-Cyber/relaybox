@@ -1,5 +1,7 @@
 # Relaybox: plan
 
+> History: M0 to M5 below describe the first version (Laravel API plus a separate Next.js dashboard). It was replaced by the single Next.js app (N0 to N5 at the end) and removed after commit `8e0f444`.
+
 A webhook relay and replay service. Relaybox receives webhooks from Stripe, Paystack and GitHub, verifies each provider's signature, stores the event durably before acknowledging it, and forwards it to the destination URLs each user configures. Deliveries are signed, retried with exponential backoff and jitter, and dead-lettered after N attempts. A dashboard lets users browse events and delivery attempts and replay any event safely.
 
 The portfolio goal is to show senior-level handling of delivery guarantees, idempotency, SSRF defence, back-pressure (rate limits and circuit breakers) and secret management, with proof (tests, written trade-offs) in the repo.
@@ -97,18 +99,14 @@ M0 to M5 are the MVP.
 ## Not done
 
 - **Multi-process concurrency proof.** Claims, circuit probes and replay keys rely on single-statement conditional updates and unique indexes; tests exercise them sequentially in one process, not with competing workers.
-- **k6 run.** `infra/k6/ingest.js` is written but has not been run (no k6 on the build machine); there are no published throughput numbers.
-- **Docker Compose.** The stack is defined but has not been started (no Docker on the build machine).
-- **Render image.** `infra/render/Dockerfile` has not been built or run locally (no Docker on the build machine); its first real build is on Render.
 - **Dashboard page tests.** Vitest covers the API client and helpers; pages and server actions were checked by hand against the live API, with no Playwright suite yet.
 - **Rate limiter on Redis.** Tests use the array cache; the limiter's atomicity on Redis is by design, not by test.
 - **Destination URL editing in the dashboard.** The API supports `PATCH /destinations/{id}`; the UI only toggles, rotates, resets and deletes.
 - **Retention.** Events, attempts and idempotency records are kept forever.
-- **Horizon.** Plain `queue:work` (ADR 0001).
 
 ## Next.js migration (Laravel API into `web/`, Postgres on Supabase)
 
-Decision record: [ADR 0009](docs/adr/0009-nextjs-backend-on-supabase.md). `api/` stays in place until reviewed.
+Decision record: [ADR 0009](docs/adr/0009-nextjs-backend-on-supabase.md). The Laravel `api/` was removed after review; commit `8e0f444` is the last that contains it.
 
 - [x] N0: ADR (data access, migrations, auth, scheduling, pooling, risks)
 - [x] N1: schema, data layer, registration, login, logout, sessions, sources and destinations with ownership checks and encrypted secrets

@@ -1,6 +1,6 @@
 # ADR 0006: Replays are idempotent requests that create new deliveries
 
-Status: accepted (M4)
+Status: accepted (M4). The design stands; it was first built in Laravel (removed after commit 8e0f444) and now lives in `src/server/` (ADR 0009). Laravel class and command names below are historical.
 
 ## Context
 
