@@ -9,7 +9,7 @@ import { loadPage } from "@/lib/session";
 import { isUuid } from "@/lib/validate";
 import { retryDelivery } from "../../actions";
 
-export const metadata: Metadata = { title: "Delivery | Relaybox" };
+export const metadata: Metadata = { title: "Delivery" };
 
 export default async function DeliveryPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

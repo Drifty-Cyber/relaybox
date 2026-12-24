@@ -3,7 +3,7 @@ import { requireToken } from "@/lib/session";
 import { signOut } from "../(auth)/actions";
 
 const links = [
-  { href: "/", label: "Sources" },
+  { href: "/sources", label: "Sources" },
   { href: "/events", label: "Events" },
   { href: "/dead-letters", label: "Dead letters" },
 ];
@@ -15,7 +15,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <>
       <header className="border-b border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-900">
         <div className="mx-auto flex w-full max-w-6xl items-center gap-6 px-4 py-3">
-          <Link href="/" className="text-base font-semibold tracking-tight">
+          <Link href="/sources" className="text-base font-semibold tracking-tight">
             Relaybox
           </Link>
           <nav className="flex flex-1 gap-4 text-sm">

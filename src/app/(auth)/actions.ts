@@ -51,7 +51,7 @@ export async function register(_prev: ActionState, formData: FormData): Promise<
   } catch (error) {
     return { ...describeApiError(error), values };
   }
-  redirect("/");
+  redirect("/sources");
 }
 
 export async function signOut(): Promise<void> {

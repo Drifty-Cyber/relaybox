@@ -3,7 +3,7 @@ import Link from "next/link";
 import { AuthForm } from "@/components/auth-form";
 import { register } from "../actions";
 
-export const metadata: Metadata = { title: "Register | Relaybox", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "Register", robots: { index: false, follow: false } };
 
 export default function RegisterPage() {
   return (

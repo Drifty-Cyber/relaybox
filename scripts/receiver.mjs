@@ -4,6 +4,7 @@
 //
 //   RELAYBOX_SECRET=rbx_... node scripts/receiver.mjs            (listens on 127.0.0.1:8443)
 //   PORT=9000 RELAYBOX_SECRET=rbx_... node scripts/receiver.mjs
+//   RELAYBOX_SECRET=rbx_a,rbx_b node scripts/receiver.mjs     (one receiver for several destinations)
 //
 // Add ?fail to the destination URL to get 500s (to watch retries, dead letters and the
 // circuit breaker). Locally, Relaybox only delivers to it with RELAYBOX_ALLOW_HTTP=true and
@@ -13,7 +14,7 @@ import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const secret = process.env.RELAYBOX_SECRET ?? "";
+const secrets = (process.env.RELAYBOX_SECRET ?? "").split(",").map((x) => x.trim()).filter(Boolean);
 const port = Number(process.env.PORT ?? 8443);
 const TOLERANCE_SECONDS = 300;
 
@@ -27,7 +28,7 @@ export function verify(header, body, key, now = Math.floor(Date.now() / 1000)) {
 
 const isMain = process.argv[1] !== undefined && fileURLToPath(import.meta.url) === resolve(process.argv[1]);
 if (isMain) {
-  if (!secret) console.warn("RELAYBOX_SECRET is not set: every delivery will fail verification.");
+  if (secrets.length === 0) console.warn("RELAYBOX_SECRET is not set: every delivery will fail verification.");
   createServer((req, res) => {
     const chunks = [];
     let size = 0;
@@ -37,7 +38,7 @@ if (isMain) {
     });
     req.on("end", () => {
       const body = Buffer.concat(chunks);
-      const valid = verify(req.headers["relaybox-signature"], body, secret);
+      const valid = secrets.some((key) => verify(req.headers["relaybox-signature"], body, key));
       console.log(
         JSON.stringify({
           at: new Date().toISOString(),

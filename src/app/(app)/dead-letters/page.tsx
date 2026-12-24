@@ -8,7 +8,7 @@ import { formatDate } from "@/lib/format";
 import { loadPage } from "@/lib/session";
 import { retryDelivery } from "../actions";
 
-export const metadata: Metadata = { title: "Dead letters | Relaybox" };
+export const metadata: Metadata = { title: "Dead letters" };
 
 export default async function DeadLettersPage({
   searchParams,

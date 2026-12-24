@@ -21,7 +21,7 @@ describe("safeNextPath", () => {
     42,
     ["/ok"],
   ])("falls back for %j", (input) => {
-    expect(safeNextPath(input)).toBe("/");
+    expect(safeNextPath(input)).toBe("/sources");
   });
 
   it("uses a custom fallback", () => {

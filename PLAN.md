@@ -115,3 +115,4 @@ Decision record: [ADR 0009](docs/adr/0009-nextjs-backend-on-supabase.md). The La
 - [x] N4: idempotent replay, dashboard on the in-app backend, CI with `npm audit`, README and deploy guide
 - [x] N5: own Neon database and GitHub Actions pump every 15 minutes ([ADR 0010](docs/adr/0010-neon-and-github-actions-pump.md)): pump drains backlogs in rounds, verified TLS, Neon-safe pooling, docs
 - [x] N6: Laravel API removed (last in commit `8e0f444`), Next.js app moved from `web/` to the repository root
+- [x] N7: public landing page at / (webhook journey log, browser-only simulation, real screenshots, hard parts with limits); dashboard moved to /sources

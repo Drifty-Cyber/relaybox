@@ -8,7 +8,7 @@ import { loadPage } from "@/lib/session";
 import { EVENT_STATUSES } from "@/lib/types";
 import { isUuid } from "@/lib/validate";
 
-export const metadata: Metadata = { title: "Events | Relaybox" };
+export const metadata: Metadata = { title: "Events" };
 
 type Search = { source?: string | string[]; type?: string | string[]; status?: string | string[]; cursor?: string | string[] };
 

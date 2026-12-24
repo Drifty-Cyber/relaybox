@@ -61,7 +61,7 @@ export async function deleteSource(_prev: ActionState, data: FormData): Promise<
     await sources.remove(token, id);
     return { ok: true };
   });
-  if (result.ok) redirect("/");
+  if (result.ok) redirect("/sources");
   return result;
 }
 

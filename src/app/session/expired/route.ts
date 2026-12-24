@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   const token = await readSession();
   if (token && (await userFromToken(token))) {
-    return NextResponse.redirect(new URL("/", request.url));
+    return NextResponse.redirect(new URL("/sources", request.url));
   }
   const response = NextResponse.redirect(new URL("/login", request.url));
   response.cookies.delete(SESSION_COOKIE);

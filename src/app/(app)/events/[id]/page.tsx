@@ -9,7 +9,7 @@ import { formatPayload } from "@/lib/payload";
 import { loadPage } from "@/lib/session";
 import { isUuid, newIdempotencyKey } from "@/lib/validate";
 
-export const metadata: Metadata = { title: "Event | Relaybox" };
+export const metadata: Metadata = { title: "Event" };
 
 function headerValue(value: unknown): string {
   if (typeof value === "string") return value;

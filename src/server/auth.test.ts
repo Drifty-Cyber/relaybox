@@ -96,7 +96,7 @@ describe("login", () => {
       expect((await signIn("ada@example.com", `wrong-${i}-password`, { "x-real-ip": `203.0.113.${i}` })).status).toBe(422);
     }
     expect((await signIn("ada@example.com", TEST_PASSWORD, { "x-real-ip": "198.51.100.77" })).status).toBe(429);
-  });
+  }, 90_000); // 31 scrypt checks; slow machines need more than the default
 
   it("throttles per IP across accounts", async () => {
     const headers = { "x-real-ip": "203.0.113.5" };

@@ -5,7 +5,10 @@ export function isUuid(value: unknown): value is string {
 }
 
 /** Only same-site relative paths, so ?next= cannot send people elsewhere. */
-export function safeNextPath(next: unknown, fallback = "/"): string {
+/** Where to go after sign-in: an internal path, or the dashboard home. */
+export const DASHBOARD_HOME = "/sources";
+
+export function safeNextPath(next: unknown, fallback = DASHBOARD_HOME): string {
   if (typeof next !== "string" || !next.startsWith("/") || next.startsWith("//") || next.includes("\\")) {
     return fallback;
   }

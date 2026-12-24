@@ -5,7 +5,7 @@ import { AuthForm } from "@/components/auth-form";
 import { safeNextPath } from "@/lib/validate";
 import { signIn } from "../actions";
 
-export const metadata: Metadata = { title: "Sign in | Relaybox", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "Sign in", robots: { index: false, follow: false } };
 
 export default function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string | string[] }> }) {
   return (

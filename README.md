@@ -43,7 +43,9 @@ Design decisions are in [docs/adr](docs/adr), the plan in [PLAN.md](PLAN.md), an
 Next.js 16 (TypeScript, route handlers and server components), postgres.js, PostgreSQL 17 (Neon in production), Vitest, GitHub Actions (CI and the delivery pump schedule).
 
 ```
-src/app/            pages (landing, dashboard) and route handlers: /api/v1, /api/ingest, /api/internal
+src/app/            landing page (/), dashboard (/sources, /events, ...) and route handlers: /api/v1, /api/ingest, /api/internal
+src/components/     dashboard UI and the landing page (journey log, browser-only simulation)
+public/screenshots/ dashboard screenshots used on the landing page (made-up data)
 src/server/         services: auth, sources, destinations, ingest, delivery engine, replay
 src/lib/            dashboard data layer and helpers
 db/migrations/      SQL migrations (npm run db:migrate)
@@ -72,7 +74,7 @@ Edit `.env.local`:
 
 ```powershell
 npm run db:migrate
-npm run dev          # http://localhost:3101
+npm run dev          # http://localhost:3101 (landing page; the dashboard is at /sources)
 ```
 
 Locally nothing calls the pump on a schedule. Deliveries are attempted right after ingest and replay; to run retries, call the pump yourself:
@@ -83,7 +85,7 @@ curl.exe -X POST http://localhost:3101/api/internal/pump -H "Authorization: Bear
 
 ### Try it end to end
 
-1. Register at `http://localhost:3101/register` and create a Stripe source with signing secret `whsec_local_demo_secret`.
+1. Open `http://localhost:3101`, choose Create account and create a Stripe source with signing secret `whsec_local_demo_secret`.
 2. Add a destination `http://127.0.0.1:8443/hook` and copy the signing secret it shows once.
 3. Run the reference receiver: `RELAYBOX_SECRET=rbx_... node scripts/receiver.mjs` (it listens on `127.0.0.1:8443` and logs whether each signature verifies).
 4. Send a signed test event (bash):

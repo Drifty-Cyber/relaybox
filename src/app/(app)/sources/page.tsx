@@ -7,7 +7,7 @@ import { sources } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import { loadPage } from "@/lib/session";
 
-export const metadata: Metadata = { title: "Sources | Relaybox" };
+export const metadata: Metadata = { title: "Sources" };
 
 export default async function SourcesPage() {
   const list = await loadPage((token) => sources.list(token));

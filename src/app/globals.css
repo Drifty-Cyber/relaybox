@@ -3,17 +3,65 @@
 :root {
   --background: #fafafa;
   --foreground: #171717;
+
+  /* Landing page palette: paper and ink, with one colour per delivery state. */
+  --lp-paper: #f4f2ec;
+  --lp-surface: #fffdf8;
+  --lp-ink: #15171c;
+  --lp-muted: #565b63;
+  --lp-line: #dcd7cb;
+  --lp-code: #ebe7dd;
+  --lp-ok: #0a6b4d;
+  --lp-ok-soft: #dcefe6;
+  --lp-warn: #8f5100;
+  --lp-warn-soft: #f6e6cc;
+  --lp-fail: #a8251a;
+  --lp-fail-soft: #f7dcd7;
+  --lp-info: #1d5a9e;
+  --lp-info-soft: #dce8f5;
+  --lp-focus: #1d5a9e;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-lp-paper: var(--lp-paper);
+  --color-lp-surface: var(--lp-surface);
+  --color-lp-ink: var(--lp-ink);
+  --color-lp-muted: var(--lp-muted);
+  --color-lp-line: var(--lp-line);
+  --color-lp-code: var(--lp-code);
+  --color-lp-ok: var(--lp-ok);
+  --color-lp-ok-soft: var(--lp-ok-soft);
+  --color-lp-warn: var(--lp-warn);
+  --color-lp-warn-soft: var(--lp-warn-soft);
+  --color-lp-fail: var(--lp-fail);
+  --color-lp-fail-soft: var(--lp-fail-soft);
+  --color-lp-info: var(--lp-info);
+  --color-lp-info-soft: var(--lp-info-soft);
+  --font-mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     --background: #0a0a0a;
     --foreground: #ededed;
+
+    --lp-paper: #0f1114;
+    --lp-surface: #161a1f;
+    --lp-ink: #ebe8e1;
+    --lp-muted: #a1a7ae;
+    --lp-line: #2b3038;
+    --lp-code: #1d2228;
+    --lp-ok: #4fd1a1;
+    --lp-ok-soft: #10352a;
+    --lp-warn: #f2b155;
+    --lp-warn-soft: #3a2a12;
+    --lp-fail: #ff8a78;
+    --lp-fail-soft: #3d1a16;
+    --lp-info: #7fb3f0;
+    --lp-info-soft: #132a45;
+    --lp-focus: #7fb3f0;
   }
 }
 
@@ -21,4 +69,28 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+.lp-focus:focus-visible,
+.lp :is(a, button, summary, [tabindex]):focus-visible {
+  outline: 3px solid var(--lp-focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .lp-enter {
+    animation: lp-enter 220ms ease-out both;
+  }
+}
+
+@keyframes lp-enter {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
