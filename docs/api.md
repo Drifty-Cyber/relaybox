@@ -72,7 +72,7 @@ Both take `Authorization: Bearer <RELAYBOX_CRON_SECRET>` and fail closed (401) w
 
 | Method | Path | Response |
 |---|---|---|
-| POST | `/api/internal/pump` | `{ found, processed, failed, left, pruned_rate_limits, pruned_sessions }`. Called every minute by Supabase Cron; replaces the queue worker and `relay:pump`. |
+| POST | `/api/internal/pump` | `{ found, processed, failed, left, rounds, pruned_rate_limits, pruned_sessions }`. Called every 15 minutes by GitHub Actions (`.github/workflows/pump.yml`); replaces the queue worker and `relay:pump`. Works in rounds until nothing is due or its 240 s budget is spent. |
 | POST | `/api/internal/reencrypt` | `{ sources, destinations }`: secrets rewritten under the current `RELAYBOX_ENCRYPTION_KEY`. |
 
 In the Next.js backend, timestamps keep Laravel's format (`2026-12-23T10:24:23+00:00`), a non-UUID id is a 404, and another user's resource is a 403, as before. Sessions from `/auth/login` and `/auth/register` are `rbx_` tokens used as `Authorization: Bearer` and expire after `RELAYBOX_SESSION_DAYS` (7).

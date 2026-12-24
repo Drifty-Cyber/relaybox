@@ -9,6 +9,7 @@ import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import postgres from "postgres";
+import { connectionConfig } from "../db/connection.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -28,9 +29,10 @@ export function validSchema(name) {
   return name;
 }
 
-export async function migrate({ url, schema, log = console.log }) {
+export async function migrate({ url: rawUrl, schema, log = console.log }) {
   validSchema(schema);
-  const sql = postgres(url, { max: 1, prepare: false, onnotice: () => {} });
+  const { url, ssl } = connectionConfig(rawUrl);
+  const sql = postgres(url, { max: 1, ssl, prepare: false, connect_timeout: 15, onnotice: () => {} });
   try {
     await sql.unsafe(`CREATE SCHEMA IF NOT EXISTS "${schema}"`);
     await sql.unsafe(
@@ -62,7 +64,7 @@ if (isMain) {
   loadEnvFile(join(root, ".env.local"));
   const url = process.env.DATABASE_URL_MIGRATIONS || process.env.DATABASE_URL;
   if (!url) {
-    console.error("Set DATABASE_URL (or DATABASE_URL_MIGRATIONS for a direct, non-pooled connection).");
+    console.error("Set DATABASE_URL_MIGRATIONS (Neon: the direct, non-pooled connection string) or DATABASE_URL.");
     process.exit(1);
   }
   const schema = process.env.RELAYBOX_DB_SCHEMA || "relaybox";

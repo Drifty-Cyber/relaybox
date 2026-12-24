@@ -45,7 +45,7 @@ export const config = {
     responseExcerptBytes: 2048,
     maxResponseBytes: 1024 * 1024,
     pumpBatch: () => int("RELAYBOX_PUMP_BATCH", 50),
-    pumpBudgetMs: () => int("RELAYBOX_PUMP_BUDGET_MS", 45_000),
+    pumpBudgetMs: () => int("RELAYBOX_PUMP_BUDGET_MS", 240_000),
   },
   circuit: {
     failureThreshold: 5,

@@ -2,7 +2,7 @@
 
 A webhook relay and replay service. Relaybox receives webhooks from Stripe, Paystack and GitHub, verifies each provider's signature, stores the event durably before acknowledging it, and forwards it to the destinations you configure. Deliveries are signed, retried with exponential backoff and jitter, and dead-lettered after N attempts. A dashboard lets you browse events and attempts and replay any event safely.
 
-Relaybox is one Next.js 16 app (`web/`) holding the dashboard, the JSON API, the ingest endpoint and the delivery engine, on Postgres (Supabase in production). The original Laravel API is still in `api/` for reference until it is retired (see [ADR 0009](docs/adr/0009-nextjs-backend-on-supabase.md)).
+Relaybox is one Next.js 16 app (`web/`) holding the dashboard, the JSON API, the ingest endpoint and the delivery engine, on Postgres (its own Neon database in production). The original Laravel API is still in `api/` for reference until it is retired (see [ADR 0009](docs/adr/0009-nextjs-backend-on-supabase.md) and [ADR 0010](docs/adr/0010-neon-and-github-actions-pump.md)).
 
 ```
 Stripe / Paystack / GitHub
@@ -10,14 +10,14 @@ Stripe / Paystack / GitHub
         v
   verify signature over the raw body -> INSERT event ON CONFLICT DO NOTHING + pending deliveries (one transaction) -> 200
         |
-        v  immediate attempt after the response (after()); Supabase Cron calls /api/internal/pump every minute as the safety net
+        v  immediate attempt after the response (after()); GitHub Actions calls /api/internal/pump every 15 minutes for retries
   claim with lease -> circuit breaker -> rate limit -> SSRF re-check -> POST to the pinned IP -> record (fenced by lease)
         |                                                                                          |
         v                                                                                          v
   your receiver (verifies Relaybox-Signature)                                   retry with backoff, or dead letter
 ```
 
-> **Free-tier note:** the hosted demo runs on Vercel Hobby and Supabase Free. Supabase pauses a project after about a week without activity, and the first request after that fails until it is resumed. Deployment steps are in [docs/deploy-vercel-supabase.md](docs/deploy-vercel-supabase.md).
+> **Free-tier note:** the hosted demo runs on Vercel Hobby, Neon Free and GitHub Actions. Neon suspends the database after 5 idle minutes, so the first request after a quiet spell takes a second or two longer. Deliveries go out right after a webhook arrives; retries run on a 15-minute schedule, so a retry can be up to about 15 minutes late (later if GitHub delays the run). Deployment steps are in [docs/deploy-vercel-neon.md](docs/deploy-vercel-neon.md).
 
 ## What it proves
 
@@ -33,19 +33,21 @@ Tests run against real Postgres (`web/src/**/*.test.ts`).
 | Safe replay | `Idempotency-Key` per user, stored with the new deliveries in one transaction; 8 concurrent identical requests create one replay; stable outbound `Idempotency-Key` | `server/events.test.ts` |
 | Secrets at rest | AES-256-GCM with a key id, previous keys for rotation, re-encrypt endpoint; secrets write-only (destination secret shown once) | `server/foundation.test.ts`, `sources.test.ts`, `destinations.test.ts` |
 | Auth and ownership | scrypt passwords, hashed session tokens with expiry, httpOnly cookie for the dashboard and Bearer for the API; limits per IP, per account and IP, per account, and per user, all shared across serverless instances through Postgres; 403 on every other user's resource | `server/auth.test.ts` and the API tests above |
-| Supabase isolation | Own schema, `anon` and `authenticated` revoked, RLS on every table | `server/foundation.test.ts` |
+| Database isolation and transport | Own schema with RLS on every table (and `anon`/`authenticated` revoked where those roles exist); verified TLS to remote hosts; no session state over the pooler | `server/foundation.test.ts`, `server/connection.test.ts` |
+| Infrequent scheduler | The pump works in rounds until the backlog is drained or its budget is spent, never picks a row twice per run, and recovers leases that expired long ago | `server/delivery/pump.test.ts` |
 
 Design decisions are in [docs/adr](docs/adr), the plan in [PLAN.md](PLAN.md), and the endpoints in [docs/api.md](docs/api.md).
 
 ## Stack
 
-Next.js 16 (TypeScript, route handlers and server components), postgres.js, PostgreSQL 17 (Supabase in production), Vitest, GitHub Actions. Legacy: Laravel 13 API in `api/`.
+Next.js 16 (TypeScript, route handlers and server components), postgres.js, PostgreSQL 17 (Neon in production), Vitest, GitHub Actions (CI and the delivery pump schedule). Legacy: Laravel 13 API in `api/`.
 
 ```
 web/     Next.js app: dashboard, /api/v1 JSON API, /api/ingest, /api/internal (pump, re-encrypt)
   src/server/       services: auth, sources, destinations, ingest, delivery engine, replay
   db/migrations/    SQL migrations (applied by npm run db:migrate)
-  db/supabase/      Supabase Cron setup
+  db/supabase/      Supabase Cron setup (alternative to the GitHub Actions schedule)
+.github/workflows/ CI, and pump.yml (calls the delivery pump every 15 minutes)
 api/     Legacy Laravel API (reference until removed)
 infra/   Reference receiver, k6 script, legacy Docker files
 docs/    ADRs, API reference, deploy guides
@@ -125,5 +127,5 @@ Every variable, with where to find it, is in [web/.env.example](web/.env.example
 
 - **GitHub replays.** GitHub signs only the body, not the delivery id header, so a captured request can be resent with a new `X-GitHub-Delivery` and be stored as a new event. Stripe's signed timestamp prevents this for Stripe; Paystack dedupes on its body-derived key.
 - **At-least-once.** A function killed after the receiver's 2xx but before the result is recorded causes a resend; receivers should dedupe on `Idempotency-Key`.
-- **Retry timing** follows the one-minute cron; there is no delayed job per retry.
+- **Retry timing** follows the 15-minute GitHub Actions schedule: retries, lease recovery and circuit probes can be up to about 15 minutes late, or later when GitHub delays scheduled runs. A delivery that keeps failing reaches the dead letters after about 2 hours. Scheduled workflows only run from the default branch, and GitHub disables them in public repositories after 60 days without activity.
 - See also the "Not done" list in [PLAN.md](PLAN.md).

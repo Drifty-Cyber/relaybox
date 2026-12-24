@@ -1,4 +1,5 @@
--- Supabase Cron for Relaybox: calls the delivery pump every minute.
+-- ALTERNATIVE to the default GitHub Actions schedule (.github/workflows/pump.yml, ADR 0010).
+-- Only for running Relaybox on Supabase. Supabase Cron for Relaybox: calls the delivery pump every minute.
 -- Run once in the Supabase SQL editor AFTER the app is deployed. Replace the two placeholders:
 --   <APP_URL>      your deployed origin, e.g. https://relaybox.vercel.app
 --   <CRON_SECRET>  the same value as RELAYBOX_CRON_SECRET in Vercel

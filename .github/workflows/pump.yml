@@ -1,0 +1,85 @@
+name: Delivery pump
+
+# Calls POST /api/internal/pump so retries, recovered leases and missed attempts are
+# delivered. Delivery right after ingest does not depend on this. Neon Free sleeps after
+# 5 idle minutes and has a monthly compute budget, so this runs every 15 minutes rather
+# than every minute. GitHub may start scheduled runs late, only runs them from the default
+# branch, and disables them in public repositories after 60 days without activity.
+#
+# Configure in the repository settings (Secrets and variables > Actions):
+#   secret   RELAYBOX_CRON_SECRET  same value as the app's RELAYBOX_CRON_SECRET
+#   variable RELAYBOX_APP_URL      public https origin of the app, e.g. https://relaybox.vercel.app
+# The job skips cleanly while either is unset.
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: relaybox-pump
+  cancel-in-progress: false
+
+jobs:
+  pump:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Call the pump
+        env:
+          CRON_SECRET: ${{ secrets.RELAYBOX_CRON_SECRET }}
+          APP_URL: ${{ vars.RELAYBOX_APP_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [ -z "${CRON_SECRET:-}" ] || [ -z "${APP_URL:-}" ]; then
+            echo "::notice::RELAYBOX_CRON_SECRET or RELAYBOX_APP_URL is not set; skipping."
+            exit 0
+          fi
+
+          url="${APP_URL%/}/api/internal/pump"
+          if ! printf '%s' "$url" | grep -Eq '^https://[A-Za-z0-9.-]+(:[0-9]+)?/api/internal/pump$'; then
+            echo "::error::RELAYBOX_APP_URL must be a plain https origin, for example https://relaybox.vercel.app"
+            exit 1
+          fi
+
+          # The header goes through a private file, so the secret never appears in the
+          # command line, the process list or the log.
+          header_file="$(mktemp)"
+          body_file="$(mktemp)"
+          trap 'rm -f "$header_file" "$body_file"' EXIT
+          chmod 600 "$header_file"
+          printf 'Authorization: Bearer %s\n' "$CRON_SECRET" > "$header_file"
+
+          status="$(curl --silent --show-error \
+            --proto '=https' --tlsv1.2 \
+            --max-redirs 0 \
+            --connect-timeout 20 --max-time 330 \
+            --retry 1 --retry-delay 20 --retry-connrefused \
+            --request POST \
+            --header @"$header_file" \
+            --header 'Content-Type: application/json' \
+            --data '{}' \
+            --output "$body_file" --write-out '%{http_code}' \
+            "$url")" || { echo "::error::Request to the pump failed (network or timeout)."; exit 1; }
+
+          case "$status" in
+            200)
+              echo "Pump result: $(head -c 500 "$body_file")"
+              ;;
+            401)
+              echo "::error::The pump refused the secret (401). Check that RELAYBOX_CRON_SECRET matches the app and is at least 32 characters."
+              exit 1
+              ;;
+            3*)
+              echo "::error::The pump answered with a redirect ($status); redirects are not followed. Use the final https origin in RELAYBOX_APP_URL."
+              exit 1
+              ;;
+            *)
+              echo "::error::The pump answered with HTTP $status."
+              exit 1
+              ;;
+          esac

@@ -4,9 +4,10 @@ import { requireCronSecret } from "@/server/internal-auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+// Vercel Hobby allows up to 300 s with Fluid compute; the pump budget (240 s) plus one attempt stays under it.
+export const maxDuration = 300;
 
-/** Called by Supabase Cron every minute. Fails closed when no strong secret is configured. */
+/** Called by the scheduler (GitHub Actions every 15 minutes, see .github/workflows/pump.yml). Fails closed without a strong secret. */
 export const POST = route(async (request: Request) => {
   requireCronSecret(request);
   return json(await pump());

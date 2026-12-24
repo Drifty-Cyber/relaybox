@@ -101,7 +101,8 @@ describe("pump", () => {
     for (let i = 0; i < 3; i++) await insertDelivery(destination);
 
     expect(await pump({ budgetMs: 0 })).toMatchObject({ found: 3, processed: 0, left: 3 });
-    expect(await pump({ batch: 2 })).toMatchObject({ found: 2, processed: 2 });
+    expect(await pump({ batch: 2, maxRounds: 1 })).toMatchObject({ found: 2, processed: 2, rounds: 1 });
+    expect(await pump({ batch: 2 })).toMatchObject({ found: 1, processed: 1 });
   });
 
   it("prunes expired rate limit windows and sessions", async () => {
@@ -128,10 +129,57 @@ describe("fairness", () => {
     for (let i = 0; i < 30; i++) await insertDelivery(paused);
     const quietDelivery = await insertDelivery(quiet);
 
-    const result = await pump({ batch: 15 });
-
-    expect(result.found).toBe(11); // 10 from the noisy destination, 1 from the quiet one, none paused
+    // One round: at most 10 from the noisy destination, the quiet one is served, none paused.
+    const first = await pump({ batch: 15, maxRounds: 1 });
+    expect(first.found).toBe(11);
     const [row] = await db()<{ status: string }[]>`select status from ${t("deliveries")} where id = ${quietDelivery.id}`;
     expect(row.status).not.toBe("pending");
+
+    // A full run keeps going in rounds until the backlog is drained; paused rows stay put.
+    const rest = await pump({ batch: 15 });
+    expect(rest).toMatchObject({ found: 20, processed: 20, rounds: 2 });
+    const [{ n }] = await db()<{ n: number }[]>`select count(*)::int as n from ${t("deliveries")} where destination_id = ${paused.id} and status = 'pending'`;
+    expect(n).toBe(30);
+  });
+});
+
+describe("15-minute schedule", () => {
+  it("drains a backlog larger than one batch in a single run", async () => {
+    const { makeDestination, insertDelivery } = await import("./test-helpers");
+    const { pump } = await import("./pump");
+    const destinations = await Promise.all(Array.from({ length: 12 }, () => makeDestination()));
+    for (const destination of destinations) for (let i = 0; i < 8; i++) await insertDelivery(destination);
+
+    const result = await pump({ batch: 20 });
+
+    expect(result).toMatchObject({ found: 96, processed: 96, failed: 0, left: 0 });
+    expect(result.rounds).toBeGreaterThan(1);
+  });
+
+  it("never selects a row twice in one run, so failing or deferred deliveries cannot loop", async () => {
+    const { makeDestination, insertDelivery } = await import("./test-helpers");
+    const { pump } = await import("./pump");
+    // Rate limit 1 per minute: the first attempt goes out, the rest are deferred, not retried in the same run.
+    const limited = await makeDestination({ rate_limit_per_minute: 1 });
+    for (let i = 0; i < 5; i++) await insertDelivery(limited);
+
+    const result = await pump({ batch: 50 });
+
+    expect(result.found).toBe(5);
+    expect(result.rounds).toBe(1);
+  });
+
+  it("recovers leases that expired long ago and retries that came due during the gap", async () => {
+    const { makeDestination, insertDelivery } = await import("./test-helpers");
+    const { db, t } = await import("@/test/db");
+    const { pump } = await import("./pump");
+    const destination = await makeDestination();
+    const stuck = await insertDelivery(destination);
+    const due = await insertDelivery(destination, { nextAttemptAt: new Date(Date.now() - 14 * 60_000) });
+    await db()`update ${t("deliveries")} set status = 'in_flight', lease_token = ${"a".repeat(32)}, lease_expires_at = ${new Date(Date.now() - 10 * 60_000)} where id = ${stuck.id}`;
+
+    expect(await pump()).toMatchObject({ found: 2, processed: 2 });
+    const rows = await db()<{ status: string }[]>`select status from ${t("deliveries")} where id in ${db()([stuck.id, due.id])}`;
+    expect(rows.map((r) => r.status)).toEqual(["delivered", "delivered"]);
   });
 });

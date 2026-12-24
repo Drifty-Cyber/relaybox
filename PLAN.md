@@ -115,3 +115,4 @@ Decision record: [ADR 0009](docs/adr/0009-nextjs-backend-on-supabase.md). `api/`
 - [x] N2: ingest with signature checks over the raw body, dedupe, event and deliveries in one transaction before the 200
 - [x] N3: delivery engine (leases, backoff, dead letters, signing, SSRF with pinned connections, rate limits, circuit breaker), cron-triggered pump endpoint, immediate attempt after ingest
 - [x] N4: idempotent replay, dashboard on the in-app backend, CI with `npm audit`, README and deploy guide
+- [x] N5: own Neon database and GitHub Actions pump every 15 minutes ([ADR 0010](docs/adr/0010-neon-and-github-actions-pump.md)): pump drains backlogs in rounds, verified TLS, Neon-safe pooling, docs

@@ -1,6 +1,6 @@
 # ADR 0009: Move the backend into the Next.js app, Postgres on Supabase
 
-Status: accepted (migration M0)
+Status: accepted (migration M0); scheduling and database host amended by ADR 0010 (own Neon database, pump on GitHub Actions)
 
 ## Context
 

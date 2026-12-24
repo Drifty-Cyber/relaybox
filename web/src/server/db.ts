@@ -1,5 +1,6 @@
 import "server-only";
 import postgres from "postgres";
+import { connectionConfig } from "../../db/connection.mjs";
 import { schemaName } from "./config";
 
 export type Sql = postgres.Sql<Record<string, never>>;
@@ -10,21 +11,28 @@ export type Db = Sql | Tx;
 const globalForDb = globalThis as unknown as { __relayboxSql?: Sql };
 
 /**
- * One small pool per server instance. Supabase's transaction pooler cannot keep
- * prepared statements, so they are off, and every table is schema-qualified
- * (see t()) because search_path does not survive transaction pooling.
+ * One small pool per server instance, connected through a transaction-mode pooler
+ * (Neon's pooled endpoint, or Supabase's Supavisor). Such poolers cannot keep session
+ * state: prepared statements are off, every table is schema-qualified (see t()) instead
+ * of relying on search_path, and nothing uses LISTEN, SET or session advisory locks.
  */
 export function db(): Sql {
   if (!globalForDb.__relayboxSql) {
-    const url = process.env.DATABASE_URL;
-    if (!url) throw new Error("DATABASE_URL is not set");
+    const raw = process.env.DATABASE_URL;
+    if (!raw) throw new Error("DATABASE_URL is not set");
+    const { url, ssl } = connectionConfig(raw);
     const options: postgres.Options<Record<string, never>> & { max_pipeline?: number } = {
       max: Number.parseInt(process.env.RELAYBOX_DB_POOL_MAX || "3", 10),
+      ssl,
       prepare: false,
-      // Older Supavisor versions can hang on pipelined queries (postgres.js README, "Connection poolers").
+      // Some transaction poolers hang on pipelined queries (postgres.js README, "Connection poolers").
       max_pipeline: 1,
+      // Idle connections close after 20 s, far below Neon's 5 minute auto-suspend, so the pool
+      // never keeps the database awake. A suspended compute wakes in about a second; 15 s
+      // leaves room for that on the first query.
       idle_timeout: 20,
-      connect_timeout: 10,
+      max_lifetime: 60 * 5,
+      connect_timeout: 15,
       onnotice: () => {},
       transform: { undefined: null },
     };
