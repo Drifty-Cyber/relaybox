@@ -23,7 +23,7 @@ Repo layout (monorepo):
 ```
 Relaybox/
   api/        Laravel API, ingest endpoint, delivery workers
-  web/        Next.js dashboard
+  web/        Next.js dashboard (now the repository root)
   infra/      docker compose, k6 scripts
   docs/       ADRs
 ```
@@ -104,7 +104,7 @@ M0 to M5 are the MVP.
 - **Destination URL editing in the dashboard.** The API supports `PATCH /destinations/{id}`; the UI only toggles, rotates, resets and deletes.
 - **Retention.** Events, attempts and idempotency records are kept forever.
 
-## Next.js migration (Laravel API into `web/`, Postgres on Supabase)
+## Next.js migration (Laravel API into the Next.js app, Postgres on Supabase, then Neon)
 
 Decision record: [ADR 0009](docs/adr/0009-nextjs-backend-on-supabase.md). The Laravel `api/` was removed after review; commit `8e0f444` is the last that contains it.
 
@@ -114,3 +114,4 @@ Decision record: [ADR 0009](docs/adr/0009-nextjs-backend-on-supabase.md). The La
 - [x] N3: delivery engine (leases, backoff, dead letters, signing, SSRF with pinned connections, rate limits, circuit breaker), cron-triggered pump endpoint, immediate attempt after ingest
 - [x] N4: idempotent replay, dashboard on the in-app backend, CI with `npm audit`, README and deploy guide
 - [x] N5: own Neon database and GitHub Actions pump every 15 minutes ([ADR 0010](docs/adr/0010-neon-and-github-actions-pump.md)): pump drains backlogs in rounds, verified TLS, Neon-safe pooling, docs
+- [x] N6: Laravel API removed (last in commit `8e0f444`), Next.js app moved from `web/` to the repository root

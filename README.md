@@ -2,7 +2,7 @@
 
 A webhook relay and replay service. Relaybox receives webhooks from Stripe, Paystack and GitHub, verifies each provider's signature, stores the event durably before acknowledging it, and forwards it to the destinations you configure. Deliveries are signed, retried with exponential backoff and jitter, and dead-lettered after N attempts. A dashboard lets you browse events and attempts and replay any event safely.
 
-Relaybox is one Next.js 16 app (`web/`) holding the dashboard, the JSON API, the ingest endpoint and the delivery engine, on Postgres (its own Neon database in production). The first version was a Laravel 13 API with a separate dashboard; commit `8e0f444` is the last one that contains it (see [ADR 0009](docs/adr/0009-nextjs-backend-on-supabase.md) and [ADR 0010](docs/adr/0010-neon-and-github-actions-pump.md)).
+Relaybox is one Next.js 16 app holding the dashboard, the JSON API, the ingest endpoint and the delivery engine, on Postgres (its own Neon database in production). The first version was a Laravel 13 API with a separate dashboard; commit `8e0f444` is the last one that contains it (see [ADR 0009](docs/adr/0009-nextjs-backend-on-supabase.md) and [ADR 0010](docs/adr/0010-neon-and-github-actions-pump.md)).
 
 ```
 Stripe / Paystack / GitHub
@@ -21,7 +21,7 @@ Stripe / Paystack / GitHub
 
 ## What it proves
 
-Tests run against real Postgres (`web/src/**/*.test.ts`).
+Tests run against real Postgres (`src/**/*.test.ts`).
 
 | Problem | How | Tests |
 |---|---|---|
@@ -43,13 +43,15 @@ Design decisions are in [docs/adr](docs/adr), the plan in [PLAN.md](PLAN.md), an
 Next.js 16 (TypeScript, route handlers and server components), postgres.js, PostgreSQL 17 (Neon in production), Vitest, GitHub Actions (CI and the delivery pump schedule).
 
 ```
-web/     Next.js app: dashboard, /api/v1 JSON API, /api/ingest, /api/internal (pump, re-encrypt)
-  src/server/       services: auth, sources, destinations, ingest, delivery engine, replay
-  db/migrations/    SQL migrations (applied by npm run db:migrate)
-  db/supabase/      Supabase Cron setup (alternative to the GitHub Actions schedule)
-.github/workflows/ CI, and pump.yml (calls the delivery pump every 15 minutes)
-infra/   web.Dockerfile (container image for the app)
-docs/    ADRs, API reference, deploy guides
+src/app/            pages (landing, dashboard) and route handlers: /api/v1, /api/ingest, /api/internal
+src/server/         services: auth, sources, destinations, ingest, delivery engine, replay
+src/lib/            dashboard data layer and helpers
+db/migrations/      SQL migrations (npm run db:migrate)
+db/supabase/        Supabase Cron setup (alternative to the GitHub Actions schedule)
+scripts/            migrate.mjs, receiver.mjs (reference receiver for local testing)
+docs/               ADRs, API reference, deploy guides
+.github/workflows/  CI, and pump.yml (calls the delivery pump every 15 minutes)
+Dockerfile          optional container image (Vercel is the recommended deploy)
 ```
 
 ## Local setup
@@ -57,12 +59,11 @@ docs/    ADRs, API reference, deploy guides
 Requirements: Node 24 and PostgreSQL 15 or later on `127.0.0.1:5432`.
 
 ```powershell
-cd web
 npm install
 Copy-Item .env.example .env.local
 ```
 
-Edit `web/.env.local`:
+Edit `.env.local`:
 
 - `DATABASE_URL=postgres://postgres@127.0.0.1:5432/relaybox_next` (create the `relaybox_next` database first)
 - `RELAYBOX_ENCRYPTION_KEY`: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`
@@ -84,7 +85,7 @@ curl.exe -X POST http://localhost:3101/api/internal/pump -H "Authorization: Bear
 
 1. Register at `http://localhost:3101/register` and create a Stripe source with signing secret `whsec_local_demo_secret`.
 2. Add a destination `http://127.0.0.1:8443/hook` and copy the signing secret it shows once.
-3. Run the reference receiver: `RELAYBOX_SECRET=rbx_... node scripts/receiver.mjs` from `web/` (it listens on `127.0.0.1:8443` and logs whether each signature verifies).
+3. Run the reference receiver: `RELAYBOX_SECRET=rbx_... node scripts/receiver.mjs` (it listens on `127.0.0.1:8443` and logs whether each signature verifies).
 4. Send a signed test event (bash):
 
    ```bash
@@ -108,7 +109,6 @@ Recompute the HMAC over the raw body, compare in constant time, and reject times
 ## Tests and checks
 
 ```powershell
-cd web
 npm run lint
 npm run typecheck
 npm test        # creates and migrates relaybox_next_test on the local Postgres
@@ -120,7 +120,7 @@ npm audit
 
 ## Configuration
 
-Every variable, with where to find it, is in [web/.env.example](web/.env.example). Delivery defaults (8 attempts, 10 s timeout, 120 per minute, backoff base 10 s capped at 1 h, circuit opens after 5 failures with a 30 s cooldown doubling to 30 min) are in `web/src/server/config.ts`.
+Every variable, with where to find it, is in [.env.example](.env.example). Delivery defaults (8 attempts, 10 s timeout, 120 per minute, backoff base 10 s capped at 1 h, circuit opens after 5 failures with a 30 s cooldown doubling to 30 min) are in `web/src/server/config.ts`.
 
 ## Known limits
 

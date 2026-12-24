@@ -1,0 +1,23 @@
+# Build context for the Dockerfile at the repository root.
+.git
+.github
+.claude
+.vercel
+docs
+node_modules
+.next
+out
+build
+coverage
+*.tsbuildinfo
+*.log
+
+# Environment files and secrets never enter the image
+.env
+.env*
+!.env.example
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx

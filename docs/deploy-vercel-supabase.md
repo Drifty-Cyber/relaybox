@@ -23,15 +23,15 @@ The free plan allows two active projects, shared with other apps, so Relaybox li
    Append `?sslmode=require` if it is not there.
 4. Run the migrations from your machine (creates the schema if missing; never drops anything):
    ```powershell
-   cd web; $env:DATABASE_URL_MIGRATIONS="<session pooler URL>"; $env:RELAYBOX_DB_SCHEMA="relaybox"; npm run db:migrate
+   $env:DATABASE_URL_MIGRATIONS="<session pooler URL>"; $env:RELAYBOX_DB_SCHEMA="relaybox"; npm run db:migrate
    ```
-   Or put both variables in `web/.env.local` and run `npm run db:migrate`.
+   Or put both variables in `.env.local` and run `npm run db:migrate`.
 
 ## 2. Vercel (app)
 
 | Setting | Value |
 |---|---|
-| Root Directory | `web` |
+| Root Directory | the repository root (leave the setting empty) |
 | Framework preset | Next.js |
 | Node.js version | 24.x |
 | Build and install | defaults |
@@ -52,7 +52,7 @@ Kinds: **generate** (make a random value yourself), **Supabase** (copy from the 
 | `RELAYBOX_ALLOW_HTTP` | plain | `false` (ignored in production anyway) |
 | `RELAYBOX_SSRF_ALLOW_PRIVATE` | plain | `false` (ignored in production anyway) |
 
-Optional: `RELAYBOX_SESSION_DAYS` (7), `RELAYBOX_ALLOWED_PORTS` (`80,443,8080,8443`), `RELAYBOX_INGEST_MAX_BYTES` (1048576), `RELAYBOX_INGEST_PER_TOKEN` (600), `RELAYBOX_INGEST_PER_IP` (1200), `RELAYBOX_STRIPE_TOLERANCE` (300), `RELAYBOX_PUMP_BATCH` (50), `RELAYBOX_PUMP_BUDGET_MS` (45000). Every variable is documented in `web/.env.example`.
+Optional: `RELAYBOX_SESSION_DAYS` (7), `RELAYBOX_ALLOWED_PORTS` (`80,443,8080,8443`), `RELAYBOX_INGEST_MAX_BYTES` (1048576), `RELAYBOX_INGEST_PER_TOKEN` (600), `RELAYBOX_INGEST_PER_IP` (1200), `RELAYBOX_STRIPE_TOLERANCE` (300), `RELAYBOX_PUMP_BATCH` (50), `RELAYBOX_PUMP_BUDGET_MS` (45000). Every variable is documented in `.env.example`.
 
 Not used on Vercel: `DATABASE_URL_MIGRATIONS` (only for running migrations), `RELAYBOX_PREVIOUS_ENCRYPTION_KEYS` (only during key rotation), `RELAYBOX_TEST_DATABASE_URL` (tests).
 
@@ -61,7 +61,7 @@ Not used on Vercel: `DATABASE_URL_MIGRATIONS` (only for running migrations), `RE
 Retries, recovered leases and anything the immediate attempt after ingest missed are handled by `POST /api/internal/pump`. Vercel's Hobby cron runs at most daily, so Supabase Cron calls it instead.
 
 1. Database > Extensions: enable `pg_cron` and `pg_net`.
-2. Open `web/db/supabase/cron.sql`, replace `<APP_URL>` and `<CRON_SECRET>` (the same value as `RELAYBOX_CRON_SECRET`), and run it in the SQL editor. The secret is stored in Supabase Vault.
+2. Open `db/supabase/cron.sql`, replace `<APP_URL>` and `<CRON_SECRET>` (the same value as `RELAYBOX_CRON_SECRET`), and run it in the SQL editor. The secret is stored in Supabase Vault.
 3. Check it: `select * from cron.job_run_details order by start_time desc limit 5;` and the Vercel function logs for `/api/internal/pump` (200 with counts).
 
 Note: `pg_net` keeps pending requests, headers included, in `net.http_request_queue` for a short time, readable by database login roles. Use a secret dedicated to this job and rotate it with `vault.update_secret` plus the Vercel variable.

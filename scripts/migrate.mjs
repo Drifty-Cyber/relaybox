@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Applies web/db/migrations/*.sql in order to DATABASE_URL, inside the schema
+// Applies db/migrations/*.sql in order to DATABASE_URL, inside the schema
 // named by RELAYBOX_DB_SCHEMA (default "relaybox"). Forward-only; each file runs
 // in one transaction and is recorded in <schema>.schema_migrations.
 //

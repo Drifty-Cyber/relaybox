@@ -1,6 +1,6 @@
 # Deploying Relaybox: Next.js on Vercel, Postgres on Neon, pump on GitHub Actions
 
-Relaybox is one Next.js app (`web/`) holding the dashboard, the JSON API, the ingest endpoint and the delivery engine. It needs three free services: **Vercel** (the app), **Neon** (its own Postgres database) and **GitHub Actions** (a schedule that calls the delivery pump every 15 minutes). Design: [ADR 0009](adr/0009-nextjs-backend-on-supabase.md) and [ADR 0010](adr/0010-neon-and-github-actions-pump.md). A Supabase variant is in [deploy-vercel-supabase.md](deploy-vercel-supabase.md).
+Relaybox is one Next.js app holding the dashboard, the JSON API, the ingest endpoint and the delivery engine. It needs three free services: **Vercel** (the app), **Neon** (its own Postgres database) and **GitHub Actions** (a schedule that calls the delivery pump every 15 minutes). Design: [ADR 0009](adr/0009-nextjs-backend-on-supabase.md) and [ADR 0010](adr/0010-neon-and-github-actions-pump.md). A Supabase variant is in [deploy-vercel-supabase.md](deploy-vercel-supabase.md).
 
 ```
 Stripe / Paystack / GitHub ──> POST /api/ingest/{token} ──┐
@@ -20,9 +20,9 @@ Deliveries are attempted right after a webhook arrives. The 15-minute pump handl
    Leave the `sslmode=require` and `channel_binding=require` parameters as Neon gives them. Relaybox removes `channel_binding` (the driver cannot pass it through) and always verifies the server certificate, whatever `sslmode` says.
 3. Run the migrations from your machine (creates the `relaybox` schema if missing; never drops anything):
    ```powershell
-   cd web; $env:DATABASE_URL_MIGRATIONS="<direct URL>"; $env:RELAYBOX_DB_SCHEMA="relaybox"; npm run db:migrate
+   $env:DATABASE_URL_MIGRATIONS="<direct URL>"; $env:RELAYBOX_DB_SCHEMA="relaybox"; npm run db:migrate
    ```
-   Or put both variables in `web/.env.local` and run `npm run db:migrate`.
+   Or put both variables in `.env.local` and run `npm run db:migrate`.
 
 Neon Free suspends the database after 5 idle minutes; the first query after that waits about a second for it to wake. Relaybox closes idle connections after 20 seconds and does no background polling, so it never keeps the database awake by itself.
 
@@ -30,7 +30,7 @@ Neon Free suspends the database after 5 idle minutes; the first query after that
 
 | Setting | Value |
 |---|---|
-| Root Directory | `web` |
+| Root Directory | the repository root (leave the setting empty) |
 | Framework preset | Next.js |
 | Node.js version | 24.x |
 | Build and install | defaults |
@@ -51,7 +51,7 @@ Kinds: **generate** (make a random value yourself), **Neon** (copy from the Neon
 | `RELAYBOX_ALLOW_HTTP` | plain | `false` (ignored in production anyway) |
 | `RELAYBOX_SSRF_ALLOW_PRIVATE` | plain | `false` (ignored in production anyway) |
 
-Optional: `RELAYBOX_SESSION_DAYS` (7), `RELAYBOX_ALLOWED_PORTS` (`80,443,8080,8443`), `RELAYBOX_INGEST_MAX_BYTES` (1048576), `RELAYBOX_INGEST_PER_TOKEN` (600), `RELAYBOX_INGEST_PER_IP` (1200), `RELAYBOX_STRIPE_TOLERANCE` (300), `RELAYBOX_PUMP_BATCH` (50), `RELAYBOX_PUMP_BUDGET_MS` (240000; keep it under the 300 s function limit). Every variable is documented in `web/.env.example`.
+Optional: `RELAYBOX_SESSION_DAYS` (7), `RELAYBOX_ALLOWED_PORTS` (`80,443,8080,8443`), `RELAYBOX_INGEST_MAX_BYTES` (1048576), `RELAYBOX_INGEST_PER_TOKEN` (600), `RELAYBOX_INGEST_PER_IP` (1200), `RELAYBOX_STRIPE_TOLERANCE` (300), `RELAYBOX_PUMP_BATCH` (50), `RELAYBOX_PUMP_BUDGET_MS` (240000; keep it under the 300 s function limit). Every variable is documented in `.env.example`.
 
 Not set on Vercel: `DATABASE_URL_MIGRATIONS` (only for running migrations), `RELAYBOX_PREVIOUS_ENCRYPTION_KEYS` (only during key rotation), `RELAYBOX_DB_SSL` (leave unset; it cannot weaken TLS for remote hosts anyway), `RELAYBOX_TEST_DATABASE_URL` (tests).
 
