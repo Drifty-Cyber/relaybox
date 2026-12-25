@@ -1,16 +1,23 @@
-# Context for infra/render/Dockerfile (repository root). Only api/ and infra/render/ are used.
+# Build context for the Dockerfile at the repository root.
 .git
 .github
 .claude
-web
+.vercel
 docs
-**/.env
-**/.env.*
-!**/.env.example
-api/vendor
-api/node_modules
-api/tests
-api/storage/logs/*
-api/storage/framework/cache/*
-api/storage/framework/views/*
-api/bootstrap/cache/*.php
+node_modules
+.next
+out
+build
+coverage
+*.tsbuildinfo
+*.log
+
+# Environment files and secrets never enter the image
+.env
+.env*
+!.env.example
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx

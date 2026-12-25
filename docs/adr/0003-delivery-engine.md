@@ -1,6 +1,6 @@
 # ADR 0003: Delivery engine: outbox, leases, backoff, dead letters
 
-Status: accepted (M3)
+Status: accepted (M3). The design stands; it was first built in Laravel (removed after commit 8e0f444) and now lives in `src/server/` (ADR 0009). Laravel class and command names below are historical.
 
 ## Context
 

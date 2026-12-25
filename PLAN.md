@@ -1,5 +1,7 @@
 # Relaybox: plan
 
+> History: M0 to M5 below describe the first version (Laravel API plus a separate Next.js dashboard). It was replaced by the single Next.js app (N0 to N5 at the end) and removed after commit `8e0f444`.
+
 A webhook relay and replay service. Relaybox receives webhooks from Stripe, Paystack and GitHub, verifies each provider's signature, stores the event durably before acknowledging it, and forwards it to the destination URLs each user configures. Deliveries are signed, retried with exponential backoff and jitter, and dead-lettered after N attempts. A dashboard lets users browse events and delivery attempts and replay any event safely.
 
 The portfolio goal is to show senior-level handling of delivery guarantees, idempotency, SSRF defence, back-pressure (rate limits and circuit breakers) and secret management, with proof (tests, written trade-offs) in the repo.
@@ -21,7 +23,7 @@ Repo layout (monorepo):
 ```
 Relaybox/
   api/        Laravel API, ingest endpoint, delivery workers
-  web/        Next.js dashboard
+  web/        Next.js dashboard (now the repository root)
   infra/      docker compose, k6 scripts
   docs/       ADRs
 ```
@@ -51,7 +53,7 @@ Later: payload transforms, fan-in from custom HMAC sources, per-team accounts, r
 
 ### 1. Dedupe on provider event IDs
 
-Providers retry their own webhooks, so the same event arrives more than once. Each provider gives (or implies) a stable ID: Stripe's `id`, GitHub's `X-GitHub-Delivery`, and for Paystack (no event ID) a derived key of `event` plus `data.id`, falling back to a body hash. A unique index on `(source_id, provider_event_id)` plus `INSERT ... ON CONFLICT DO NOTHING` makes concurrent duplicates collapse to one row; the loser is acknowledged with `duplicate: true` and creates no deliveries. Proof: tests that send the same event twice and concurrently.
+Providers retry their own webhooks, so the same event arrives more than once. Each provider gives (or implies) a stable ID: Stripe's `id`, GitHub's `X-GitHub-Delivery`, and for Paystack (no event ID) a derived key of `event`, `data.id` and a hash of the signed body, so two updates of one object are both kept. A unique index on `(source_id, provider_event_id)` plus `INSERT ... ON CONFLICT DO NOTHING` makes concurrent duplicates collapse to one row; the loser is acknowledged with `duplicate: true` and creates no deliveries. Proof: tests that send the same event twice and concurrently.
 
 ### 2. At-least-once delivery that survives a worker crash
 
@@ -97,11 +99,20 @@ M0 to M5 are the MVP.
 ## Not done
 
 - **Multi-process concurrency proof.** Claims, circuit probes and replay keys rely on single-statement conditional updates and unique indexes; tests exercise them sequentially in one process, not with competing workers.
-- **k6 run.** `infra/k6/ingest.js` is written but has not been run (no k6 on the build machine); there are no published throughput numbers.
-- **Docker Compose.** The stack is defined but has not been started (no Docker on the build machine).
-- **Render image.** `infra/render/Dockerfile` has not been built or run locally (no Docker on the build machine); its first real build is on Render.
 - **Dashboard page tests.** Vitest covers the API client and helpers; pages and server actions were checked by hand against the live API, with no Playwright suite yet.
 - **Rate limiter on Redis.** Tests use the array cache; the limiter's atomicity on Redis is by design, not by test.
 - **Destination URL editing in the dashboard.** The API supports `PATCH /destinations/{id}`; the UI only toggles, rotates, resets and deletes.
 - **Retention.** Events, attempts and idempotency records are kept forever.
-- **Horizon.** Plain `queue:work` (ADR 0001).
+
+## Next.js migration (Laravel API into the Next.js app, Postgres on Supabase, then Neon)
+
+Decision record: [ADR 0009](docs/adr/0009-nextjs-backend-on-supabase.md). The Laravel `api/` was removed after review; commit `8e0f444` is the last that contains it.
+
+- [x] N0: ADR (data access, migrations, auth, scheduling, pooling, risks)
+- [x] N1: schema, data layer, registration, login, logout, sessions, sources and destinations with ownership checks and encrypted secrets
+- [x] N2: ingest with signature checks over the raw body, dedupe, event and deliveries in one transaction before the 200
+- [x] N3: delivery engine (leases, backoff, dead letters, signing, SSRF with pinned connections, rate limits, circuit breaker), cron-triggered pump endpoint, immediate attempt after ingest
+- [x] N4: idempotent replay, dashboard on the in-app backend, CI with `npm audit`, README and deploy guide
+- [x] N5: own Neon database and GitHub Actions pump every 15 minutes ([ADR 0010](docs/adr/0010-neon-and-github-actions-pump.md)): pump drains backlogs in rounds, verified TLS, Neon-safe pooling, docs
+- [x] N6: Laravel API removed (last in commit `8e0f444`), Next.js app moved from `web/` to the repository root
+- [x] N7: public landing page at / (webhook journey log, browser-only simulation, real screenshots, hard parts with limits); dashboard moved to /sources
