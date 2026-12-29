@@ -72,7 +72,7 @@ export default async function SourcePage({ params }: { params: Promise<{ id: str
             fields={{ id: source.id }}
             label="Delete source"
             variant="danger"
-            confirmText="Delete this source and its destinations? This cannot be undone."
+            confirmText="Delete this source with its destinations, events and delivery history? This cannot be undone."
           />
         </div>
       </section>

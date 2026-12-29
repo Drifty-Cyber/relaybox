@@ -1,11 +1,11 @@
 import "server-only";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
+import { config } from "@/server/config";
 import { ApiError } from "./api";
 
 export const SESSION_COOKIE = "rbx_session";
 const TOKEN_PATTERN = /^[A-Za-z0-9|_.~-]{10,255}$/;
-const SESSION_SECONDS = 7 * 24 * 60 * 60;
 
 /** The API token lives only in an httpOnly cookie (ADR 0001); browser scripts never see it. */
 export async function setSession(token: string): Promise<void> {
@@ -14,7 +14,8 @@ export async function setSession(token: string): Promise<void> {
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
-    maxAge: SESSION_SECONDS,
+    // The same length as the token inside it.
+    maxAge: config.sessionDays() * 86_400,
   });
 }
 

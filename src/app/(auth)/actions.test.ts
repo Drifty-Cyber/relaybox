@@ -1,16 +1,19 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as apiLogin } from "@/app/api/v1/auth/login/route";
 import { POST as apiRegister } from "@/app/api/v1/auth/register/route";
 import { db, t, useDatabase } from "@/test/db";
 import { req } from "@/test/factories";
 import { register, signIn } from "./actions";
 
-const browser = vi.hoisted(() => ({ cookies: new Map<string, string>() }));
+const browser = vi.hoisted(() => ({ cookies: new Map<string, string>(), maxAge: 0 }));
 vi.mock("next/headers", () => ({
   headers: async () => new Headers(),
   cookies: async () => ({
     get: (name: string) => (browser.cookies.has(name) ? { value: browser.cookies.get(name) } : undefined),
-    set: (name: string, value: string) => void browser.cookies.set(name, value),
+    set: (name: string, value: string, options: { maxAge: number }) => {
+      browser.cookies.set(name, value);
+      browser.maxAge = options.maxAge;
+    },
     delete: (name: string) => void browser.cookies.delete(name),
   }),
 }));
@@ -22,6 +25,7 @@ vi.mock("next/navigation", () => ({
 
 useDatabase();
 beforeEach(() => browser.cookies.clear());
+afterEach(() => vi.unstubAllEnvs());
 
 const form = (values: Record<string, string>) => {
   const data = new FormData();
@@ -65,5 +69,20 @@ describe("passwords on the dashboard", () => {
 
   it("notices a confirmation that differs only after 128 characters", async () => {
     expect((await signUpForm(long(150), `${long(150).slice(0, -1)}?`)).fieldErrors?.password_confirmation).toEqual(["Passwords do not match."]);
+  });
+});
+
+describe("the session cookie", () => {
+  it.each([
+    ["30", 30],
+    ["", 7],
+    ["0", 1],
+    ["99999", 365],
+  ])("lasts as long as the token inside it when RELAYBOX_SESSION_DAYS is '%s'", async (setting, days) => {
+    vi.stubEnv("RELAYBOX_SESSION_DAYS", setting);
+    await expect(signUpForm("a long enough password")).rejects.toThrow("redirect /sources");
+    const [session] = await db()<{ expires_at: Date }[]>`select expires_at from ${t("sessions")}`;
+    expect(browser.maxAge).toBe(days * 86_400);
+    expect((session.expires_at.getTime() - Date.now()) / 86_400_000).toBeCloseTo(days, 1);
   });
 });

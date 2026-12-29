@@ -454,7 +454,7 @@ Settings live in `.env.local`. [.env.example](.env.example) lists them with comm
 | `RELAYBOX_DB_POOL_MAX` | Database connections per app instance | Optional | `3` | Leave it |
 | `RELAYBOX_DB_SSL` | `disable` turns encryption off for a local database only | Optional | Empty | Leave empty |
 | `RELAYBOX_TRUST_PROXY` | Believe the visitor address sent by the host. Use `true` on Vercel. When `false`, per-IP limits are skipped | Optional | `false` | Depends on your host |
-| `RELAYBOX_SESSION_DAYS` | How long a login token lasts. The dashboard cookie lasts 7 days whatever this says | Optional | `7` | Choose it |
+| `RELAYBOX_SESSION_DAYS` | How many days a sign-in lasts, from 1 to 365 | Optional | `7` | Choose it |
 | `RELAYBOX_ALLOW_HTTP` | Allow `http://` destinations. Ignored in production | Optional | `false` | `true` for local testing |
 | `RELAYBOX_SSRF_ALLOW_PRIVATE` | Allow destinations on private addresses. Ignored in production | Optional | `false` | `true` for local testing |
 | `RELAYBOX_ALLOWED_PORTS` | Ports destinations may use | Optional | `80,443,8080,8443` | Choose it |
@@ -642,7 +642,7 @@ Other options in the repository: [docs/deploy-vercel-supabase.md](docs/deploy-ve
 - Alerts when deliveries die.
 - Browser tests of the dashboard pages.
 
-Limits per account: 50 sources, and 20 destinations per source. Deleting a source also deletes its destinations, events and delivery history, even though the confirmation box mentions only the destinations.
+Limits per account: 50 sources, and 20 destinations per source. Deleting a source also deletes its destinations, events and delivery history.
 
 ## Licence
 

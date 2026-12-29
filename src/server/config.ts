@@ -28,7 +28,8 @@ export function schemaName(): string {
 export const config = {
   appUrl: () => (process.env.RELAYBOX_APP_URL || "http://localhost:3101").replace(/\/+$/, ""),
   trustProxy: () => bool("RELAYBOX_TRUST_PROXY"),
-  sessionDays: () => int("RELAYBOX_SESSION_DAYS", 7),
+  /** From 1 day to 1 year: a typo must not lock everyone out or keep them signed in for good. */
+  sessionDays: () => Math.min(365, Math.max(1, int("RELAYBOX_SESSION_DAYS", 7))),
   ingest: {
     maxBodyBytes: () => int("RELAYBOX_INGEST_MAX_BYTES", 1024 * 1024),
     perTokenPerMinute: () => int("RELAYBOX_INGEST_PER_TOKEN", 600),
