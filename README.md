@@ -310,7 +310,7 @@ This tour creates a source, sends it a signed message and watches it arrive.
 
 ### 1. Make an account
 
-Open <http://localhost:3101/register>. Enter a name, any email address in a valid shape (no email is sent), and a password of at least 10 characters.
+Open <http://localhost:3101/register>. Enter a name, any email address in a valid shape (no email is sent), and a password of 10 to 200 characters.
 
 ### 2. Create a source
 

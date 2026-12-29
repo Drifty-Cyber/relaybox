@@ -26,3 +26,12 @@ export function formString(data: FormData, name: string, max = 500): string {
   const value = data.get(name);
   return typeof value === "string" ? value.trim().slice(0, max) : "";
 }
+
+/**
+ * A password exactly as typed. Never trimmed or shortened: a cut password would
+ * be saved or checked as a different one. The server refuses any that is too long.
+ */
+export function formPassword(data: FormData, name: string): string {
+  const value = data.get(name);
+  return typeof value === "string" ? value : "";
+}

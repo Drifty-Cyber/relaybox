@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { auth } from "@/lib/api";
 import { clientIp as serverClientIp } from "@/server/client-ip";
 import { type ActionState, describeApiError } from "@/lib/action-state";
-import { formString } from "@/lib/forms";
+import { formPassword, formString } from "@/lib/forms";
 import { clearSession, readSession, setSession } from "@/lib/session";
 import { safeNextPath } from "@/lib/validate";
 
@@ -15,7 +15,7 @@ async function clientIp(): Promise<string | null> {
 
 export async function signIn(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const email = formString(formData, "email", 254);
-  const password = String(formData.get("password") ?? "").slice(0, 128);
+  const password = formPassword(formData, "password");
   const next = safeNextPath(formData.get("next"));
 
   if (!email || !password) {
@@ -34,8 +34,8 @@ export async function signIn(_prev: ActionState, formData: FormData): Promise<Ac
 
 export async function register(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const values = { name: formString(formData, "name", 120), email: formString(formData, "email", 254) };
-  const password = String(formData.get("password") ?? "").slice(0, 128);
-  const confirmation = String(formData.get("password_confirmation") ?? "").slice(0, 128);
+  const password = formPassword(formData, "password");
+  const confirmation = formPassword(formData, "password_confirmation");
 
   if (!values.name || !values.email || !password) {
     return { error: "Fill in every field.", values };
